@@ -743,6 +743,9 @@ paths:
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
         '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
+        '503':
+          description: 'DECISION_UNCONFIRMED: no answer from the sign-in service; the decision may or may not have been made'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
 
   /admin/registrations/{registrationId}/reject:
     parameters: [ { $ref: '#/components/parameters/RegistrationId' } ]
@@ -772,6 +775,9 @@ paths:
         '403': { $ref: './common.yaml#/components/responses/Forbidden' }
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
+        '503':
+          description: 'DECISION_UNCONFIRMED: no answer from the sign-in service; the decision may or may not have been made'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
 
   /admin/accounts/{accountId}/suspend:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]

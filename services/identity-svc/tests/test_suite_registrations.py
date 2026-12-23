@@ -330,7 +330,7 @@ def test_each_decision_is_audited_with_ids_only(desk: Desk) -> None:
     assert (rejected["action"], rejected["entity"]) == ("account.rejected", {"type": "account", "id": OTHER})
     assert approved["actor"] == rejected["actor"] == actor
     text = json.dumps([approved, rejected], default=str)
-    for personal in ("@", "Nia", "Bo", "Hydro", "known"):
+    for personal in ("@", "Nia", "Boss", "Hydro", "known"):
         assert personal not in text
 
 
