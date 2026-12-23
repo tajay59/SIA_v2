@@ -5,6 +5,7 @@
 Existing rows are kept as they are (they may have been reviewed by hand). New operations
 get roles inferred from the summary hint, e.g. "(staff, admin)"; anything that can't be
 inferred is written with `review: true` so check_matrix.py fails until someone decides.
+`mode` is the one key taken from the spec every time (`x-auth-mode`: served in that sign-in mode only).
 Inventory is staff/admin only (API README §3); `security: []` means public.
 """
 
@@ -95,6 +96,9 @@ def build(specs: Path, existing: dict[str, Any]) -> dict[str, Any]:
         k = key(service, method, path)
         if k not in rows:
             rows[k] = infer(service, path, op)
+        rows[k] = {key_: v for key_, v in rows[k].items() if key_ != "mode"}
+        if op.get("x-auth-mode"):
+            rows[k]["mode"] = op["x-auth-mode"]
     return {
         "version": 1,
         "roles": ROLE_ORDER,

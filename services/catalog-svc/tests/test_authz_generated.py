@@ -1,7 +1,7 @@
 """Generated authz tests from tests/authz/matrix.yaml (TEST_STRATEGY §5), negative cases.
 
 Auth runs before body validation, so 401/403 can be checked with dummy path ids and no body. Allowed-role
-cases are covered by the functional tests with real data.
+cases are covered by the functional tests with real data. Every case runs in both sign-in modes.
 """
 
 from __future__ import annotations
@@ -17,14 +17,9 @@ from catalog_svc.main import BASE
 from .conftest import ADMIN, STAFF, USER, Ctx, token
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "authz"))
-from authz_cases import Case, cases_for, endpoints_for
+from authz_cases import Case, service_cases
 
-CASES = [
-    c
-    for ep, row in endpoints_for(BASE).items()
-    for c in cases_for(ep, row)
-    if c.expect in (401, 403) and c.actor in ("anonymous", "user", "staff", "admin", "service")
-]
+CASES = [c for c in service_cases(BASE) if c.negative and c.actor != "cimh_user"]
 HEADERS = {
     "anonymous": {},
     "user": USER,
@@ -32,6 +27,13 @@ HEADERS = {
     "admin": ADMIN,
     "service": token("service", "svc:order", ""),
 }
+
+
+@pytest.fixture(autouse=True)
+def _mode(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The service runs in the sign-in mode of the case (set before `ctx` builds it)."""
+    if "case" in request.fixturenames:
+        monkeypatch.setenv("AUTH_MODE", request.getfixturevalue("case").mode)
 
 
 def test_generated_cases_exist() -> None:
