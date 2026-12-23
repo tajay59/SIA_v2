@@ -41,7 +41,9 @@ test('signing out at the sign-in service ends the session here at once (back-cha
   expect(told.backchannel.at(-1)?.status, JSON.stringify(told.backchannel)).toBe(200)
   expect(await session.alive()).toBe(401)
 
-  await siaGo(page, 'Orders') // the open page finds out at its next request
+  // The open page finds out at its next request: this click's, or one the dashboard makes first (then the menu is
+  // gone before the click, which is as good).
+  void siaGo(page, 'Orders').catch(() => undefined)
   await expect(page).toHaveURL(new RegExp(`^${SIA}/login`))
 })
 
