@@ -1,6 +1,6 @@
 # ADR-0013: Single application host; scaling out beyond one host deferred
 
-- Status: Accepted (2026-11-06)
+- Status: Accepted (2026-11-06); amended by ADR-0018: production runs on two hosts, this one belongs to the stand-alone set-up
 - Related: TRD §6, TAD §9.3, TAD R1–R2, ADR-0004, ADR-0009
 
 ## Context

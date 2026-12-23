@@ -2,6 +2,8 @@
 
 For: whoever releases CIMH Stores (one developer, with Claude Code). Background: INFRASTRUCTURE §4, §9–§10; CI in `.github/workflows/ci.yml`.
 
+This book describes the stand-alone stack. The suite set-up (two hosts, not deployed yet) is released as described in INFRASTRUCTURE §15.4: images by digest in the settings file, schema step, host 1, host 2. `deploy.sh prod` does not know it.
+
 ## How a change reaches production
 
 1. **Branch → PR → `main`.** `main` is protected: PR only, the 6 required checks (python, integration, web, security, infra, e2e), up to date, squash merge. Merge with `gh pr merge --squash --auto`.

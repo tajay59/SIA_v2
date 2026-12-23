@@ -15,6 +15,7 @@ Write a running log from the start (time, what was seen, what was done): it beco
 ## 2. Contain
 
 - **Service fault:** roll back the last deploy (DEPLOYMENT §Rollback) before debugging.
+- **In the suite set-up** (not deployed yet) an account is suspended and its password reset **at the sign-in service**, which ends its sessions here at once. To end every session in SHOP and SIA, empty the `sessions` collection. A leaked signing key is the sign-in service's incident: tell its administrator first.
 - **Data being damaged:** stop the writing service(s) (`$C stop <service>`); keep Mongo up for evidence.
 - **Suspected account compromise:** suspend the account (A-17; revokes every session at once), reset its password, check the audit log (A-20) for what it did.
 - **Leaked secret:** rotate it now (OPERATIONS §Secrets); a leaked JWT key → rotate and restart identity (all tokens die within 15 min).

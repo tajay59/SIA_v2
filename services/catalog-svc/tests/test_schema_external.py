@@ -50,6 +50,9 @@ def test_the_step_takes_its_list_from_the_store() -> None:
     assert set(SCHEMAS) <= set(declared.collections)
     assert set(declared.validators) == set(SCHEMAS)
     assert {"product", "misc", "announcements", "locks_catalog"} <= set(declared.collections)
+    # The file buckets are declared whatever FILE_STORE says; GridFS documents get no validator.
+    buckets = {f"files_{area}.{part}" for area in ("incoming", "public") for part in ("files", "chunks")}
+    assert buckets <= set(declared.collections)
     assert all(declared.indexes[name] for name in SCHEMAS)  # every collection has at least one index
 
 

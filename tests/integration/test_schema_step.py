@@ -18,15 +18,15 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from .conftest import _until
+from .conftest import MONGO_IMAGE, _until
 
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
 UNAUTHORIZED = 13
-USERS = ("root", "svc_identity", "svc_catalog", "svc_inventory", "svc_order", "svc_schema", "svc_backup",
-         "svc_monitor", "admin_ops")  # fmt: skip
-SERVICES = ("identity", "catalog", "inventory", "order")
+USERS = ("root", "svc_identity", "svc_catalog", "svc_inventory", "svc_order", "svc_document", "svc_media",
+         "svc_schema", "svc_backup", "svc_monitor", "admin_ops")  # fmt: skip
+SERVICES = ("identity", "catalog", "inventory", "order", "document")
 BASE = "/api/catalog/v1"
 
 
@@ -54,7 +54,7 @@ class Secured:
 def secured() -> Iterator[Secured]:
     from testcontainers.core.container import DockerContainer
 
-    c = DockerContainer("mongo:8.0.30").with_command("--auth --bind_ip_all").with_exposed_ports(27017)
+    c = DockerContainer(MONGO_IMAGE).with_command("--auth --bind_ip_all").with_exposed_ports(27017)
     c.start()
     try:
         ping = ["mongosh", "--quiet", "--eval", "db.runCommand({ping: 1}).ok"]
@@ -157,7 +157,7 @@ def test_schema_account_builds_and_service_accounts_only_use(
         # The second run reads the real server's answers (text index, partial filters, TTL) and finds nothing.
         code, second = schema_step(empty)
         assert code == 0
-        assert [line.rsplit(": ", 1)[1] for line in second] == ["nothing to change"] * 4, second
+        assert [line.rsplit(": ", 1)[1] for line in second] == ["nothing to change"] * len(SERVICES), second
         assert schema_step(empty, check_only=True)[0] == 0
         assert {r["_id"]: r for r in root["inventory"]["stores_schema"].find({})} == records  # not rewritten
 
@@ -307,3 +307,45 @@ def test_service_refuses_a_changed_validator_and_a_missing_index(
         assert schema_step(empty, "catalog", check_only=True)[0] == 0
     finally:
         root.close()
+
+
+def test_first_files_with_data_rights_only(empty: Secured, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`FILE_STORE=gridfs` + `external`: the driver looks for a bucket's indexes on its first upload and makes the
+    missing ones, which these accounts may not do. After the step nothing is missing, so the uploads pass."""
+    from cimh_common.blobs import open_blobs
+    from cimh_common.schema_step import SchemaMismatch
+    from document_svc.files import GridFileStore
+
+    monkeypatch.setenv("MONGO_SCHEMA", "external")
+
+    async def documents() -> None:
+        db = empty.db("svc_document")
+        try:
+            store = GridFileStore(db)
+            await store.ensure()
+            meta = {"id": "FIL0123456789", "kind": "invoice", "name": "a.pdf", "mime": "application/pdf", "size": 5,
+                    "sha256": "0" * 64, "generated": True, "requestId": "ORD1", "ext": "pdf"}  # fmt: skip
+            await store.save(meta, b"%PDF-")
+            assert await db["files_meta"].count_documents({}) == 1
+            refused = await _outcome(db["files_public.files"].find_one({}))
+            assert code_of_async(refused) == UNAUTHORIZED  # another service's bucket
+        finally:
+            await db.client.close()
+
+    async def images() -> None:
+        catalog, media = empty.db("svc_catalog"), empty.db("svc_media")
+        try:
+            await open_blobs("gridfs", "incoming", db=catalog).put("a.jpg", b"original")
+            assert await open_blobs("gridfs", "incoming", db=media).read("a.jpg") == b"original"
+            await open_blobs("gridfs", "public", db=media).put("products/P/a.webp", b"small")
+            await open_blobs("gridfs", "incoming", db=media).delete("a.jpg")
+            assert await open_blobs("gridfs", "public", db=catalog).read("products/P/a.webp") == b"small"
+        finally:
+            await catalog.client.close()
+            await media.client.close()
+
+    with pytest.raises(SchemaMismatch, match="document: the schema step has not run"):
+        asyncio.run(documents())
+    assert schema_step(empty)[0] == 0
+    asyncio.run(documents())
+    asyncio.run(images())

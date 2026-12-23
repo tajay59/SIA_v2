@@ -37,6 +37,7 @@ from cimh_common.blobs import (
 )
 from cimh_common.outbox import EventEnvelope, new_event
 from cimh_common.redis_client import redis_client
+from cimh_common.schema_step import schema_mode
 from cimh_common.settings import read_secret
 
 from .imaging import BackgroundRemover, ImageRejected, render, size_of
@@ -193,7 +194,8 @@ async def main() -> None:
     s = Settings.from_env()
     if file_store_mode(s.file_store) == GRIDFS:
         db = mongo_db(s.mongo_url, s.db_name)
-        await ensure_bucket_indexes(db, "public")
+        if schema_mode() == "self":  # external: catalog's schema step makes both buckets
+            await ensure_bucket_indexes(db, "public")
         worker = MediaWorker(
             s,
             producer,

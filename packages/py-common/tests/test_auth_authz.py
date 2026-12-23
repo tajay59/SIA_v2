@@ -168,6 +168,17 @@ def test_cookie_auth_requires_csrf_on_writes(verifier: TokenVerifier, keys: Keys
     assert client.post("/me", headers={"X-CSRF-Token": "abc"}).status_code == 200
 
 
+def test_suite_mode_reads_no_token_cookie(verifier: TokenVerifier, keys: Keys, monkeypatch: pytest.MonkeyPatch) -> None:
+    # There the gateway sends the header; a cookie of that name is somebody else's, even with a valid token in it.
+    monkeypatch.setenv("AUTH_MODE", "suite")
+    client = make_client(verifier)
+    client.cookies.set("access_token", keys.token())
+    client.cookies.set("csrf_token", "abc")
+    assert client.get("/me").status_code == 401
+    assert client.post("/me", headers={"X-CSRF-Token": "abc"}).status_code == 401
+    assert client.get("/me", headers={"Authorization": f"Bearer {keys.token()}"}).status_code == 200
+
+
 def _raw_cookies(*pairs: tuple[str, str]) -> dict[str, str]:
     """A Cookie header with repeated names, as a browser sends it (httpx's jar would merge them)."""
     return {"cookie": "; ".join(f"{k}={v}" for k, v in pairs)}
@@ -223,6 +234,62 @@ def test_jwks_refetch_on_rotation(keys: Keys) -> None:
     now[0] += 11  # past the 10 s refetch guard
     assert asyncio.run(cache.get(keys.kid)) is not None
     assert calls == 2
+
+
+def test_jwks_calls_that_arrive_together_wait_for_one_fetch(keys: Keys) -> None:
+    """A fresh process, then a new signing key: only the first call fetches, and none of the others is refused."""
+    import asyncio
+
+    calls = 0
+    old, new = {"keys": [{**keys.jwks()["keys"][0], "kid": "old"}]}, keys.jwks()
+    current = old
+    now = [1000.0]
+
+    async def fetch() -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.01)
+        return current
+
+    async def main() -> None:
+        nonlocal current
+        cache = JwksCache(fetch, clock=lambda: now[0])
+        assert None not in await asyncio.gather(*(cache.get("old") for _ in range(5)))
+        assert calls == 1
+        current = new
+        now[0] += 11  # past the 10 s refetch guard
+        assert None not in await asyncio.gather(*(cache.get(keys.kid) for _ in range(5)))
+        assert calls == 2
+        forged = await asyncio.gather(*(cache.get("forged") for _ in range(5)), return_exceptions=True)
+        assert [e.status for e in forged if isinstance(e, ProblemError)] == [401] * 5
+        assert calls == 2
+
+    asyncio.run(main())
+
+
+def test_jwks_a_cached_key_does_not_wait_for_a_slow_issuer(keys: Keys) -> None:
+    import asyncio
+
+    now, answer = [1000.0], asyncio.Event()
+    answer.set()
+
+    async def fetch() -> dict[str, Any]:
+        await answer.wait()
+        return keys.jwks()
+
+    async def main() -> None:
+        cache = JwksCache(fetch, ttl=600, clock=lambda: now[0])
+        await cache.get(keys.kid)
+        now[0] += 601  # stale: the next call fetches, and the issuer hangs
+        answer.clear()
+        first = asyncio.create_task(cache.get(keys.kid))
+        await asyncio.sleep(0)
+        assert await asyncio.wait_for(cache.get(keys.kid), 1) is not None
+        assert not first.done()
+        answer.set()
+        assert await first is not None
+
+    asyncio.run(main())
 
 
 # ---- ownership rules (pure functions) ----

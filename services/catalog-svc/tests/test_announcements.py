@@ -264,6 +264,20 @@ def test_sia_socket_needs_staff(ctx: Ctx, push: Push) -> None:
         assert [i["id"] for i in frame(ws)["items"]] == [s["id"]]
 
 
+def test_sia_socket_in_suite_mode_reads_the_gateways_header(
+    ctx: Ctx, push: Push, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUTH_MODE", "suite")
+    for headers, code in (({}, 4401), (cookie(STAFF), 4401), (USER, 4403)):
+        with push.client.websocket_connect(stream("?app=sia"), headers=headers) as ws:
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_text()
+            assert exc.value.code == code
+    s = make(ctx, audience="SIA")
+    with push.client.websocket_connect(stream("?app=sia"), headers=STAFF) as ws:
+        assert [i["id"] for i in frame(ws)["items"]] == [s["id"]]
+
+
 def test_socket_cap(ctx: Ctx) -> None:
     p = Push(ctx, push_max_sockets=1, push_reconcile_seconds=3600)
     with p.client, p.client.websocket_connect(stream()) as first:

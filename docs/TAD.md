@@ -5,7 +5,7 @@
 | **Document status** | DRAFT |
 | **Document owner** | T. Edwards |
 | **Related documents** | [PRD](PRD.md) · [TRD](TRD.md) · BSD (planned) · API Spec (planned) · [Documentation Index](DOCUMENTATION_INDEX.md) |
-| **Last updated** | 2026-11-06 |
+| **Last updated** | 2026-12-23 |
 
 ---
 
@@ -22,7 +22,8 @@ This document explains **how the CIMH Stores Platform v2 is built**: what the pa
 | Driver | Source | Effect on the architecture |
 |---|---|---|
 | Up to 1M registered users, about 1,000 requests/s at peak | PRD §2, TRD §2 | Services that hold no state and can be scaled out; pooled connections; indexed queries; cursor paging |
-| Security flaws in the current system | PRD §3 | Login handled centrally in one service, while every service checks tokens itself; roles and ownership checked everywhere; validated input |
+| Security flaws in the current system | PRD §3 | Sign-in handled in one place, while every service checks tokens itself; roles and ownership checked everywhere; validated input |
+| One account for every CIMH application | Owner decision | In production people sign in through the suite's sign-in service, not through identity-svc (§3.1, §8.1) |
 | Request → quote → view and sign workflow (CIMH stock or supplier per line) | PRD O3–O8, O5a | order-svc runs the request status flow; inventory-svc reserves stock inside transactions when the quote is sent |
 | Admin approval of accounts | PRD A3 | identity-svc runs the account status flow |
 | MongoDB required; existing collection names kept | PRD §4 | One `inventory` database; each collection owned by exactly one service |
@@ -33,10 +34,10 @@ This document explains **how the CIMH Stores Platform v2 is built**: what the pa
 ### 1.4 Architectural principles
 1. **Each service owns its data.** Only the owning service reads or writes a collection. Everything else goes through that service's API or events.
 2. **Events for facts, HTTP for questions.** Changes of state are published to Kafka. Synchronous HTTP is used only when the caller needs an answer right away.
-3. **Services hold no state.** Sessions, rate limits and locks live in Redis; files live on the shared volume. Any replica can serve any request.
+3. **Services hold no state.** Sessions, locks, rate limits and files live outside the service processes; where exactly depends on the set-up (§3.1). Any replica can serve any request.
 4. **Never trust the client.** Every request is authenticated, authorised by role and checked for ownership on the server.
 5. **Events can't be lost and can be applied twice safely.** The outbox stores the event in the same write as the change; consumers detect duplicates.
-6. **Keep it simple.** No technology that Docker Compose on one host plus two Pis can't run.
+6. **Keep it simple.** No technology that Docker Compose on a few small hosts can't run.
 
 ---
 
@@ -77,7 +78,8 @@ flowchart LR
 | Customer (`user`) | Registers, browses, submits requests, reviews and accepts quotes, tracks requests, all through SHOP |
 | Staff (`staff`) | Manages products, stock, request desk, quotes, purchasing and shipping through SIA and SIA Mobile |
 | Admin (`admin`) | Everything staff can do, plus account approvals, organisations, roles, settings and the audit log |
-| CIMH mail server | All outgoing email (SMTP over TLS) |
+| Suite's sign-in service | Production only (suite set-up, §3.1): signs people in (OpenID Connect), keeps passwords, second factors, roles and organisations, and gives each service its own token |
+| CIMH mail server | All outgoing email (SMTP over TLS). In the suite set-up the suite's mail service sends it |
 | Backup store (other CIMH site) | Encrypted nightly backups (restic) |
 | FedEx / DHL | **No integration.** SHOP links to their public tracking pages using the tracking number staff entered |
 
@@ -144,10 +146,32 @@ flowchart TB
 | outbox relay | Python (one small process per service) | Publishes saved events from each service's documents to Kafka |
 | Kafka | Apache Kafka (KRaft) ×3 | Event backbone |
 | Apicurio | Apicurio Registry | Event schemas and compatibility checks |
-| Redis | Redis | Token revocation, rate limits, idempotency keys, processed-event IDs, leader locks, cache |
+| Redis | Redis | Rate limits, processed-event IDs, cache, pub/sub. In the own set-up also token revocation, idempotency keys and leader locks (§3.1) |
 | MongoDB | Replica set (primary on host, 2 secondaries on Pis) | All business data (`inventory` database) |
 | File volume | Docker volume | PDFs, uploads, product images, QR codes |
 | Prometheus + Alertmanager | Prometheus | Metrics, alert rules, email alerts |
+
+### 3.1 Two set-ups
+The same code runs in two ways, chosen by settings:
+
+- **Own set-up**: the platform brings everything itself, sign-in included. Development, CI and the staging demo run this way. It is the default of every setting that has one.
+- **Suite set-up**: production. CIMH runs several applications on shared infrastructure ("the suite"). The platform uses the suite's sign-in service, database, message broker and mail service, and runs on two hosts behind a load balancer.
+
+**The suite set-up is built but not deployed yet.** No server runs it. Until it is deployed, everything this document says about it describes code that is switched off.
+
+| Concern | Own set-up | Suite set-up | Setting |
+|---|---|---|---|
+| Sign-in | identity-svc checks passwords and issues the tokens | The suite's sign-in service does both; identity-svc keeps the sessions (§8.1) | `AUTH_MODE` = `own` \| `suite` (**no default**: a service without it does not start) |
+| Web apps | Their own sign-in, sign-up and password pages | One button that opens the sign-in service | `VITE_AUTH_MODE` = `own` \| `suite`, at build time |
+| SIA Mobile | Email and password in the app | Signs in in the phone's browser | Gradle property `siaAuthMode` = `own` \| `suite`, at build time |
+| Way in | nginx edge that ends TLS (`deploy/nginx`) | One plain-HTTP gateway per host behind the load balancer; it checks the session of every API call (`deploy/gateway`) | `GATEWAY_AUTH_MODE` = `own` \| `suite` (no default) |
+| Database schema | Each service builds its collections and indexes when it starts | A separate schema step builds them; services only check (§6.5) | `MONGO_SCHEMA` = `self` \| `external` |
+| Idempotency keys and leader locks | Redis | MongoDB, because each host has its own Redis | `SHARED_STATE` = `redis` \| `mongo` |
+| Files | File volume `/srv/sia-data` | MongoDB GridFS buckets (§6.6) | `FILE_STORE` = `local` \| `gridfs` |
+| Events | The platform's own Kafka | One shared broker (§5.3) | `KAFKA_BOOTSTRAP`, `KAFKA_GROUP_PREFIX`, `KAFKA_IDEMPOTENCE`, `KAFKA_SASL_MECHANISM` |
+| Email | notification-svc renders and sends (SMTP) | notification-svc decides who gets which mail; the suite's mail service renders and sends (§4.6) | `NOTIFY_MODE` = `smtp` \| `suite` |
+
+Each setting works on its own, so one part can be tried at a time. `NOTIFY_MODE=suite` needs `AUTH_MODE=suite`: the mail service only knows accounts of the sign-in service. In the rest of this document, "own mode" and "suite mode" mean the value of `AUTH_MODE`.
 
 ---
 
@@ -167,13 +191,24 @@ auth/         shared token-checking library (from packages/)
 ### 4.1 identity-svc
 | Aspect | Detail |
 |---|---|
-| **Responsibilities** | Registration, email verification, admin approval, login/logout, token issue/refresh/revoke, password reset, profile, roles, suspension, organisations, audit log |
-| **Owns** | `accounts`, `temp`, `organisations`, `auditlog` |
-| **Public API** | `/api/identity/v1/*`: auth, accounts, admin/approvals, organisations, audit |
-| **Publishes events** | `identity.user.events`: `user.registered`, `user.verified`, `user.approved`, `user.rejected`, `user.suspended`, `user.reactivated`, `user.role_changed`, `user.profile_updated`, `user.approval_pending`, `user.erasure_requested`, `user.deleted` (purge or admin erasure) |
-| **Consumes** | `audit.events` (from all services) → writes to `auditlog` |
-| **Scheduled jobs** | Expire unverified accounts (24 h); remind admins of approvals pending > 48 h (`user.approval_pending`, once per account); delete `REJECTED`/`EXPIRED` accounts after 90 days in two phases (strip personal data and queue `user.deleted` on the document, then remove it once published). Process `identity-jobs` (`python -m identity_svc.jobs`), one leader via a Redis lock; consumer process `identity-audit-consumer` |
-| **Special** | Holds the **private signing key**. Publishes its public keys at `/.well-known/jwks.json` so other services can verify tokens. `@cimh.edu.bb` accounts skip approval |
+| **Responsibilities** (own mode) | Registration, email verification, admin approval, login/logout, token issue/refresh/revoke, password reset, profile, roles, suspension, organisations, audit log |
+| **Responsibilities** (suite mode) | **Session service** in front of the sign-in service: starts sign-ins, keeps the sessions, answers the gateway's session check (§8.1). Keeps `accounts` and `organisations` as a **directory** of the people who have signed in or were migrated (addresses, defaults, and a copy of name, email, role and organisation). Passes an admin's decision on a sign-up to the sign-in service. Follows account changes made there. Profile, export, erasure and the audit log stay. It issues no tokens and holds no signing key, password or code |
+| **Owns** | `accounts`, `temp`, `organisations`, `auditlog`; for suite mode `sessions`, `signin_states`, `mobile_codes` |
+| **Public API** | `/api/identity/v1/*`: auth, accounts, admin/approvals, organisations, audit. Operations that exist in one mode only are marked `x-auth-mode` in the contract and answer 404 in the other |
+| **Publishes events** | `identity.user.events`: `user.registered`, `user.verified`, `user.approved`, `user.rejected`, `user.suspended`, `user.reactivated`, `user.role_changed`, `user.profile_updated`, `user.approval_pending`, `user.erasure_requested`, `user.deleted` (purge or admin erasure). In suite mode only `user.suspended`, `user.reactivated`, `user.profile_updated`, `user.erasure_requested` and `user.deleted` |
+| **Consumes** | `audit.events` (from all services) → writes to `auditlog`. In suite mode also the sign-in service's own audit topic (process `python -m identity_svc.account_events`): each event about an account makes identity-svc ask the sign-in service for that account's state and act on the answer (table below) |
+| **Scheduled jobs** | Expire unverified accounts (24 h); remind admins of approvals pending > 48 h (`user.approval_pending`, once per account); delete `REJECTED`/`EXPIRED` accounts after 90 days in two phases (strip personal data and queue `user.deleted` on the document, then remove it once published). Process `identity-jobs` (`python -m identity_svc.jobs`), one leader via a lock; consumer process `identity-audit-consumer`. In suite mode there are no unverified or waiting accounts here; the job instead asks the sign-in service about a few directory entries per run (each about once a day), because no event says that an account was removed, and purges entries whose account has been gone for 90 days |
+| **Special** (own mode) | Holds the **private signing key**. Publishes its public keys at `/.well-known/jwks.json` so other services can verify tokens. `@cimh.edu.bb` accounts skip approval |
+
+**Account changes at the sign-in service** (suite mode). A hint (an audit event, a refused refresh, a back-channel logout, the daily check) never decides anything by itself; the sign-in service's answer does:
+
+| Answer | Directory entry | Sessions | Event |
+|---|---|---|---|
+| Active | `SUSPENDED` → `ACTIVE` | Kept | `user.reactivated` |
+| Not active | `ACTIVE` → `SUSPENDED` | Ended | `user.suspended` |
+| No such account | `SUSPENDED`, marked as gone | Ended | `user.suspended` now; `user.deleted` when the entry is purged 90 days later or an admin erases it |
+
+A changed role or organisation signs nobody out: the next API call fetches a new token with the new roles. If more than 5 entries turn out to be missing in one run, none is touched and an error is logged, because a wrong address would look the same.
 
 ### 4.2 catalog-svc
 | Aspect | Detail |
@@ -186,7 +221,7 @@ auth/         shared token-checking library (from packages/)
 | **Consumes** | `media.results` (processed image ready); `inventory.stock.events` (keeps an "in stock / on request" flag on each product for SHOP) |
 | **Announcements** (2026-11-23, ADR-0016) | Admin CRUD + live list in catalog-svc; process **`catalog-push`** (same image, `build_push_app`) holds the browser WebSockets (`/announcements/stream`): Redis pub/sub `cat:ann:changed` pokes every worker, which re-reads MongoDB and sends each socket its difference; reconcile every 30 s (expiry, scheduled starts, lost pokes) |
 | **Search** | MongoDB text index + prefix indexes (TR-DATA-9). The customer view only returns sellable products and never returns `cost` |
-| **Built (P3)** | `services/catalog-svc`: API, outbox relay (`product`, `misc` → `catalog.product.events`, `media.jobs`, `audit.events`), process `catalog-consumer` (`stock.changed` → `inStock`/`stockCount`; `image.processed` → `images[]` + `product.image_added`). Admin changes to reference data, settings, product cost and deactivation are audited via `audit.events`. Email-list members are checked against identity-svc (`GET /internal/accounts/{id}`, service token; admin-only and rare). Uploads are checked by their bytes (JPEG/PNG/WebP), written to `incoming/` on the files volume and processed by media-worker |
+| **Built (P3)** | `services/catalog-svc`: API, outbox relay (`product`, `misc` → `catalog.product.events`, `media.jobs`, `audit.events`), process `catalog-consumer` (`stock.changed` → `inStock`/`stockCount`; `image.processed` → `images[]` + `product.image_added`). Admin changes to reference data, settings, product cost and deactivation are audited via `audit.events`. Email-list members are checked against identity-svc (`GET /internal/accounts/{id}`, service token; admin-only and rare). Uploads are checked by their bytes (JPEG/PNG/WebP), written to the `incoming` file area and processed by media-worker. With `FILE_STORE=gridfs` catalog-svc also answers `GET /media/…` itself (§6.6) |
 
 ### 4.3 inventory-svc
 | Aspect | Detail |
@@ -197,7 +232,7 @@ auth/         shared token-checking library (from packages/)
 | **Internal API** | `POST /internal/availability` (for each product, whether the full quantity is available; with `orderId`, units already held for that request count), `POST /internal/reservations`, `DELETE /internal/reservations/{orderId}`, `POST /internal/picks` (order-svc picks a reserved unit for a staff member) |
 | **Publishes** | `inventory.stock.events`: `stock.changed`, `stock.low`, `stock.reserved`, `stock.released`, `unit.stowed`, `unit.picked` |
 | **Consumes** | `catalog.product.events` (name, threshold, active → `stock`); `order.events`: `order.quoted` (reserve the lines quoted from CIMH stock: the signed agreement promises them), `order.quote_revised` (swap the reservation for the revised CIMH lines in one transaction), `order.accepted` (reserve only if nothing is held), `order.probono_approved` (reserve every line), `order.declined` / `order.cancelled` / `order.expired` (release what is held; a rejected signature keeps it). A shortfall publishes `stock.reservation_failed`; nothing is half-reserved. Units are marked picked by the pick itself (`/internal/picks`), not at shipping |
-| **Concurrency** | Every scan and every reservation is **one multi-document transaction** (unit + `history` + `stock` counts + events; §7.3); scans carry an `Idempotency-Key` (Redis, 24 h) |
+| **Concurrency** | Every scan and every reservation is **one multi-document transaction** (unit + `history` + `stock` counts + events; §7.3); scans carry an `Idempotency-Key` (kept 24 h; Redis, or MongoDB with `SHARED_STATE=mongo`) |
 
 ### 4.4 order-svc
 | Aspect | Detail |
@@ -215,7 +250,7 @@ auth/         shared token-checking library (from packages/)
 | Aspect | Detail |
 |---|---|
 | **Responsibilities** | Generate PDFs (supplier quote summary, CIMH quote, invoice, commercial invoice, Pro Bono versions), store uploads, check permission and serve downloads, QR/label PDFs |
-| **Owns** | **No collection.** File metadata is held by order-svc in `orders.files[]`, and by catalog-svc for product images. The files themselves live on the volume |
+| **Owns** | On the file volume: **no collection**. With `FILE_STORE=gridfs`: the GridFS bucket `files_protected` and `files_meta` (one record per file, §6.6). In both, order-svc lists a request's files in `orders.files[]` and catalog-svc keeps the product images' records |
 | **Public API** | `/api/documents/v1/*`: upload, download (`X-Accel-Redirect`), delete; internal `POST /internal/labels` (inventory-svc: unit-label PDF) |
 | **Publishes** | `document.events`: `document.generated`, `document.uploaded`, `document.deleted` (+ `audit.recorded` for deletes and quarantines). **No outbox** (it owns no collection): events go straight to Kafka (acks=all). An upload is refused, and its file removed, if `document.uploaded` can't be published; it is then also attached to the request synchronously (`POST /internal/requests/{id}/files`) so the customer can accept at once |
 | **Consumes** | `order.events` (`document-consumer`): `order.quoted` / `order.quote_revised` → quote agreement (every line, source, price, estimated shipping, total, signature line) + CIMH stock quote when there are CIMH lines, both only while their quote version is current; `order.shipment_recorded` for a CIMH parcel to a ship-to outside Barbados → commercial invoice for that parcel's lines (suppliers send their own); `order.delivered` → invoice (paid) or Pro Bono delivery note. An invoice / commercial invoice is made only when the request has none of that kind (staff open, revise and void them: `GET/PUT/DELETE /requests/{id}/invoices/{kind}`; document-svc renders, order-svc records; a refused record removes the new file), drawn in the legacy SIA layout and charging the signed total (estimated shipping). The file id is derived from the event id, so a redelivery rewrites the same file. PDFs are rendered (reportlab) from `GET /internal/requests/{id}` on order-svc. **Agreement preview** (staff, `GET /requests/{id}/agreement-preview`, 2026-11-18): the same agreement drawn from `GET /internal/requests/{id}/quote-preview`, marked "Preview · not sent" on every page, returned directly (`no-store`), never stored, attached or published |
@@ -230,6 +265,7 @@ auth/         shared token-checking library (from packages/)
 | **Consumes** | `identity.user.events`, `order.events`, `inventory.stock.events` (`stock.low`), `document.events` |
 | **Sends to** | CIMH mail server (SMTP over TLS) |
 | **Rules** | Each event triggers at most one email per recipient (consumer dedupe by `eventId` + Redis mark `ntf:sent:<eventId>:<recipient hash>` after each send, so a retry after a partial failure only sends the missing ones); templates escape all values; failed sends are retried, then go to the DLQ. A new consumer group starts at the **latest** offset and events older than 48 h (`MAX_EVENT_AGE_HOURS`) are not emailed, so a first deploy or a late replay never mails old news. Codes are claimed once from identity and parked in Redis (`ntf:code:*`, 15 min) until sent |
+| **Suite's mail service** (`NOTIFY_MODE=suite`) | Routing stays here (who gets which mail, the 48-hour limit, staff lists). Each mail becomes one event on the topic `notify.outbound`: `event_id`, `type`, `recipients` (one **account id**, never an address), `template`, `data`, `priority`. The mail service looks the address up, renders and sends. `event_id` is derived from the source event, the route and the recipient, so a retry is dropped there as a duplicate and no `ntf:sent:*` marks are written. An email address inside free text is replaced with `[email address removed]`. The seven account mails (codes, approvals) are not sent: the sign-in service sends its own. The mail service must have the `stores_*` templates before this is switched on |
 | **Runs as** | `notification-consumer` (worker, no HTTP API). Dev and staging-lite send to **Mailpit** (staging-lite holds real customer data: nothing may reach a real inbox); production uses the CIMH relay (STARTTLS) on the `smtp` network |
 
 ### 4.7 media-worker
@@ -244,7 +280,7 @@ auth/         shared token-checking library (from packages/)
 ### 4.8 Shared packages
 | Package | Contents |
 |---|---|
-| `packages/py-common` | Token verification (JWKS caching), role and ownership checks, event envelope, outbox relay, idempotent consumer, error format (RFC 9457), logging, metrics middleware |
+| `packages/py-common` | Token verification (JWKS caching), the services' own tokens and scopes, role and ownership checks, event envelope, outbox relay, idempotent consumer, shared state and locks (Redis or MongoDB), file store (volume or GridFS), schema step, error format (RFC 9457), logging, metrics middleware |
 | `packages/event-schemas` | JSON Schemas for every event, registered in Apicurio |
 | `packages/web-api` | TypeScript API clients and types generated from the OpenAPI specs |
 | `packages/web-ui` | Shared Vuetify 4 theme and components (status chips, quote comparison, tables) |
@@ -270,6 +306,15 @@ auth/         shared token-checking library (from packages/)
 
 Upstreams use Docker's internal DNS, so any number of replicas started with `--scale` are load-balanced automatically. Auth endpoints have stricter rate limits (5 requests/min per IP) than the rest of the API (20 requests/s per IP).
 
+**The gateway** (`deploy/gateway`) routes the same paths for the suite set-up. The load balancer in front of it ends TLS. Differences:
+
+- One port per app instead of one name per app: 8101 SHOP, 8103 SIA. Port 9201 serves `/metrics/<service>` to the addresses allowed to read it.
+- Every API call first runs the session check (§8.1). The `/auth/*` routes do not, so that the cookie of an ended session cannot block a new sign-in.
+- `/media/` is fetched from catalog-svc and cached for an hour; `/_protected/` does not exist (files are in GridFS, §6.6).
+- `/health` reports identity-svc's readiness, so a host that cannot check sessions leaves the load balancer's pool.
+- The client's address is taken from `X-Forwarded-For` only when the connection comes from a trusted proxy (`GATEWAY_TRUSTED_PROXIES`).
+- Starting and finishing a sign-in is limited to 30 requests/min per address (burst 10).
+
 ### 5.2 Synchronous calls between services
 Used **only** where the caller needs an answer immediately:
 
@@ -281,10 +326,11 @@ Used **only** where the caller needs an answer immediately:
 | document-svc → order-svc | Access check; request data for PDFs; immediate attach of uploads | Has to be answered before a file is served or a PDF rendered |
 | inventory-svc → document-svc | Unit-label PDF | The label screen offers the PDF at once (if document-svc is down, `fileId` is null and the screen draws the labels) |
 | notification-svc → catalog-svc | Email lists (cached) | Needed to address an email |
-| notification-svc → identity-svc | `GET /internal/codes/{codeRef}`: claim a verification/reset code once | Codes must never be in Kafka (retained/compacted); identity stores them hashed plus one sealed copy |
+| notification-svc → identity-svc | `GET /internal/codes/{codeRef}`: claim a verification/reset code once (own mode only) | Codes must never be in Kafka (retained/compacted); identity stores them hashed plus one sealed copy |
+| identity-svc → sign-in service | Suite mode: sign-ups waiting for a decision, the decision itself, one account's state and profile | The admin and the person wait for the answer |
 
 Rules:
-- These calls never pass through nginx. They use the internal Docker network with a **service token** (a short-lived token identity-svc issues to each service).
+- Calls between the platform's services never pass through nginx or the gateway. They use the internal Docker network with a **service token**: an OAuth client-credentials token of 15 minutes that each service fetches for itself (§8.1). The called endpoint checks the token's **scope**, never the caller's name.
 - Timeout 2 s, at most 2 retries for read calls, and a circuit breaker (stop calling a failing service for a short time).
 - If a dependency is down, the caller returns `503` with a clear message. It never writes partial data.
 
@@ -314,8 +360,14 @@ Rules:
 | `media.jobs` / `media.results` | productId | 4 | 3 d | catalog / media-worker | media-worker / catalog |
 | `audit.events` | entityId | 6 | 30 d | all | identity |
 | `<topic>.retry`, `<topic>.dlq` | same | same | 14 d | consumers | ops replay |
+| `notify.outbound` | recipient | set by the mail service | set by the mail service | notification (`NOTIFY_MODE=suite` only) | the suite's mail service |
 
-Settings: replication factor 3, `min.insync.replicas=2`, producers `acks=all` with idempotence enabled, one consumer group per service (`<service>-<topic>`).
+Settings of the platform's own three-broker cluster: replication factor 3, `min.insync.replicas=2`, producers `acks=all` with idempotence enabled, one consumer group per service.
+
+**On one shared broker** (suite set-up) the topic names, keys and retention stay the same. What differs:
+- **One copy** of everything (replication factor 1, `min.insync.replicas=1`), with 3 partitions per topic and 1 per `.retry` and `.dlq` topic (`create-topics.sh`: `REPLICATION`, `PARTITIONS`, `RETRY_PARTITIONS`, `MIN_ISR`). While the broker is down no events flow; they wait in the outboxes and nothing is lost.
+- **Consumer group names** get a prefix (`KAFKA_GROUP_PREFIX`), because the broker's access rules are written per prefix.
+- Producers stay idempotent; a user needs only `Write` on its topics for that. `KAFKA_IDEMPOTENCE=false` turns it off for a broker that refuses it. Events may then arrive twice, which consumers already handle.
 
 **Outbox:**
 
@@ -352,10 +404,14 @@ Full schemas, indexes and access rules are defined in the **BSD**. This section 
 ### 6.1 Ownership
 | Collection | Owner | Notes |
 |---|---|---|
-| `accounts` | identity | Cart removed (moved to `orders` as `status: CART`); `status`, `organisationId` and `statusHistory[]` added |
+| `accounts` | identity | Cart removed (moved to `orders` as `status: CART`); `status`, `organisationId` and `statusHistory[]` added. Suite mode: a directory entry, id = the account's id at the sign-in service |
 | `temp` | identity | Verification and reset codes, TTL index on `expireAt` |
 | `organisations` | identity | **New** |
 | `auditlog` | identity | **New**; can only be added to |
+| `sessions`, `signin_states`, `mobile_codes` | identity | Suite mode only (§8.1); TTL indexes. Empty in own mode |
+| `files_meta`, `files_*` buckets | document, catalog, media-worker | `FILE_STORE=gridfs` only (§6.6) |
+| `idempotency_<service>`, `locks_<service>` | the service named | Written only with `SHARED_STATE=mongo`; TTL indexes |
+| `stores_schema` | the schema step | What the step last applied, one record per service (§6.5) |
 | `product` | catalog | `sellable` converted to boolean; `probono`, `probonoMaxPerRequest`, `inStock` added |
 | `xuser` (view) | catalog | Customer-facing product view |
 | `misc` | catalog | Reference data: departments, types, projects, fees, email lists, **sites/shelves** |
@@ -395,11 +451,34 @@ When a request is submitted, order-svc **saves a copy of each product's name, ma
 - Reads: `primary` for business operations; `secondaryPreferred` for reports, exports and backups.
 - Each service connects with its own MongoDB user and a **custom role** that only grants access to the collections it owns (TR-DATA-1).
 
+### 6.5 Who builds the schema
+`MONGO_SCHEMA` decides who creates collections, validators, indexes and the `xuser` view, and who runs the data upgrades:
+
+- **`self`** (default): each service does it for its own collections when it starts, so its database role also holds the schema rights.
+- **`external`**: only the **schema step** changes the schema: `python -m cimh_common.schema_step` (or `stores-schema`), run once per service image before the services start. It has its own database user, `svc_schema`. Service roles then hold data rights only.
+
+The step changes only what differs, reads the result back and writes a record to `stores_schema`. A second run answers "nothing to change"; `--check` writes nothing and exits 1 on a difference. In `external` mode every process checks at start that the record matches its own code and that its indexes exist, and refuses to start otherwise, naming what differs. There is no second list of collections: the step reads what each service declares for itself.
+
+### 6.6 Where files are kept
+`FILE_STORE` decides. The names of the files are the same in both stores.
+
+| | `local` (default) | `gridfs` |
+|---|---|---|
+| Bytes | Volume `/srv/sia-data`: `incoming/`, `public/`, `protected/`, `quarantine/` | GridFS buckets `files_incoming`, `files_public`, `files_protected`; quarantined files sit in `files_protected` under `quarantine/` and have no record, so they are never served |
+| Records of protected files | Sidecars `protected/meta/<fileId>.json` | Collection `files_meta` |
+| Product and announcement images | nginx, from the volume | catalog-svc (`GET /media/…`), cached by the gateway |
+| Protected downloads | document-svc checks, nginx sends (`X-Accel-Redirect`) | document-svc checks and streams the file itself, byte ranges included |
+
+GridFS lets two hosts serve the same files, and one database backup covers data and files together.
+
 ---
 
 ## 7. Key workflows
 
 ### 7.1 Registration and approval
+**Suite mode:** people sign up on the sign-in service's pages, which also check the email address. Every sign-up waits for a decision, `@cimh.edu.bb` addresses included. A Stores admin decides in SIA (A-16): identity-svc fetches the waiting sign-ups of SHOP and SIA from the sign-in service and passes the decision on. Approving gives an organisation (one on record here, or the name of a new one) and a role: customer or staff, never administrator. The sign-in service records the decision and emails the person. If it does not confirm a decision (503 `DECISION_UNCONFIRMED`), the decision may or may not stand: the list is read again before anyone decides twice.
+
+**Own mode:**
 ```mermaid
 sequenceDiagram
     actor U as Registrant
@@ -545,6 +624,7 @@ the same products and quantities, nothing changes and no event is sent.
 4. Picking is the same, with a reason, or with an `orderId` when picking for a request. The unit must be reserved for that request.
 
 ### 7.5 Protected file download
+On the file volume. With `FILE_STORE=gridfs` the check is the same, but document-svc streams the file itself instead of answering with `X-Accel-Redirect`.
 ```mermaid
 sequenceDiagram
     actor U as User
@@ -569,16 +649,51 @@ sequenceDiagram
 ## 8. Security architecture
 
 ### 8.1 Authentication
+**One token check in every service.** The tokens have the same shape in both modes, so each service verifies them the same way (py-common `TokenVerifier`) and never needs to know who signed the person in.
+
 | Item | Design |
 |---|---|
-| Issuer | identity-svc only |
-| Signing | EdDSA (Ed25519). Private key held only by identity-svc; public keys published as a JWKS and cached by all services for 10 min |
-| Access token | 15 min; claims: `sub`, `role`, `org`, `status`, `jti`, `iat`, `exp` |
-| Refresh token | 7 days, a new one issued on every use; if an old one is presented again, the whole session family is revoked |
-| Web transport | `HttpOnly; Secure; SameSite=Lax` cookies + double-submit CSRF token |
-| Mobile transport | `Authorization: Bearer`; tokens kept in Android Keystore-encrypted storage |
-| Revocation | Revoked `jti`s and "revoke all for user" markers are kept in Redis with an expiry, checked on every request (one fast Redis lookup) |
-| Service-to-service | Short-lived service tokens (`sub: svc:<name>`, `role: service`) issued by identity-svc using credentials each service holds |
+| Signing | ES256 (ECDSA P-256) only; header `typ: at+jwt` and a `kid` are required |
+| Claims | `iss`, `sub`, `aud` (one value), `roles`, `org_id`, `sid`, `jti`, `iat`, `exp`. **No email or name**: a service that needs them asks identity-svc's directory (`GET /internal/accounts/{id}`, remembered for 2 min) |
+| Role | Derived from `aud` + `roles`: `stores` + `client` → `user`; `sia` + `sia_admin` → `admin`; `sia` + `sales_staff`, `storekeeper` or `inventory_manager` → `staff` (all three have the same rights); `stores-svc` + `service` → a service. Anything else is 401 |
+| Keys | Fetched from the issuer's JWKS (`JWKS_URL`, several addresses tried in order), kept 10 min, fetched again on an unknown `kid`. While the issuer cannot be reached the last good keys stay in use; with no keys at all the answer is 503 |
+| Service-to-service | Each service is an OAuth client (`stores-order`, `stores-catalog`, …). It fetches a client-credentials token from `SERVICE_TOKEN_URL` (15 min, `aud: stores-svc`, `scope`) and keeps it until a minute before it expires. The scopes each client holds are listed in the [API README §2](api/README.md#2-authentication) |
+
+**What differs per mode:**
+
+| Item | Own mode (dev, CI, staging demo) | Suite mode (production) |
+|---|---|---|
+| Who issues tokens | identity-svc, for people and for services (`POST /internal/token`) | The suite's sign-in service, for both. identity-svc issues none |
+| What a browser holds | `access_token` (15 min) and `refresh_token` (7 days, replaced on every use) in `HttpOnly; Secure; SameSite=Lax` cookies, plus a CSRF token | A random **session handle** (`stores_session` or `sia_session`; `HttpOnly; Secure; SameSite=Lax`, path `/api`, this host only) and a CSRF token. **Never a token** |
+| What a phone holds | Access and refresh token; the refresh token sealed in the Android Keystore | A session handle, sealed in the Android Keystore |
+| Who refreshes | The client (`POST /auth/refresh`). An old refresh token presented again revokes the whole session family | identity-svc, on the server, when less than a minute is left. The client has nothing to refresh |
+| How long a sign-in lasts | 7 days from the last use (admins 8 h) | Just under 7 days from the sign-in, however much it is used |
+| How access ends | Revoked token and session ids in Redis, checked on every request; if Redis is down the answer is 503 | The session is deleted, which stops both web and phone at the next call. No revocation list |
+| Second factor | TOTP, required for admins | The sign-in service's rule: required for every staff role |
+
+### 8.1.1 Signing in and the session check (suite mode)
+
+![Sign-in and session check](manual/images/32-suite-sign-in.svg)
+
+1. "Sign in" is a full page load of `GET /auth/login?app=shop|sia`. identity-svc sends the browser to the sign-in service (OpenID Connect, authorization code with PKCE, `state` and `nonce`). SHOP and SIA are two clients there.
+2. The browser comes back to `/auth/callback`. identity-svc checks that this browser started the sign-in, exchanges the code, verifies the tokens, updates the directory entry and creates the session. The tokens are stored in `sessions`, encrypted; of the handle only a hash is stored.
+3. For **every API call** the gateway first asks identity-svc `GET /internal/session` (nginx `auth_request`). A write that comes with a cookie must carry the app's own `Origin` and the CSRF token.
+4. The gateway replaces the `Authorization` header with the token from that answer, whatever the client sent. A visitor without a session gets no header, and the service treats the call as anonymous.
+
+| Session check answers | The client sees |
+|---|---|
+| Session is good, or there is none (visitor) | The service's own answer |
+| Session has ended | 401 `SESSION_ENDED`: sign in again |
+| Write without the right `Origin` or CSRF token | 403 `CSRF_FAILED` |
+| Token has expired and the sign-in service cannot be reached | 503 `SESSION_UNAVAILABLE`, with `Retry-After` |
+
+**Refreshing.** The sign-in service treats a refresh token that is used twice as stolen. So only one process may refresh a session at a time, across both hosts: it takes a short lease on the session document. Other calls use the old token while it is still good, or wait. Only a clear refusal ends the session; an outage does not.
+
+**Signing out.** `POST /auth/logout` deletes the session and answers with the sign-in service's sign-out page, which the web app opens. When a person signs out there or is disabled there, the sign-in service calls `POST /auth/backchannel-logout`, and identity-svc deletes that person's sessions in both apps. The gateway admits this call only from the addresses in `GATEWAY_BACKCHANNEL_ALLOW`.
+
+**SIA Mobile.** The app opens the phone's browser at `/auth/mobile/start` with a PKCE challenge. After the sign-in the browser returns to the app's own link with a one-time code (60 seconds, works once), which the app exchanges for a session handle. It sends the handle as `Authorization: Bearer`, and the gateway swaps it for the token. A 401 means signing in again; scans waiting in the phone stay there.
+
+**What depends on the sign-in service.** People who are signed in keep working through an outage until their current token runs out (at most 15 minutes). Calls between services stop at the same point. New sign-ins, approvals and profile details fail at once.
 
 ### 8.2 Authorisation
 Each route declares its required role. Each repository method also takes the caller's identity as an argument, so the ownership check can't be skipped by accident.
@@ -590,17 +705,21 @@ Each route declares its required role. Each repository method also takes the cal
 | `staff` | ✓ (browse) | ✓ | ✓ | All | Products, stock, request processing, quotes, shipping |
 | `admin` | ✓ | ✓ | ✓ | All | Everything + approvals, organisations, roles, settings, audit |
 
+In suite mode a person's role depends on the app they signed in to: someone who works in SIA and also orders in SHOP needs a role for each. Roles, suspension, and creating or merging organisations are managed at the sign-in service, not in SIA.
+
 ### 8.3 Other controls
 - **Input:** Pydantic models with `extra="forbid"`; search text is escaped or tokenised; fields are allowed only from a list; no dynamic code execution.
 - **Transport:** TLS 1.2+ at nginx; HSTS; Content Security Policy; MongoDB replica set and Kafka on a private network; replica set members authenticate to each other and talk over TLS.
 - **Secrets:** Docker secrets / `.env` files with `0600` permissions; separate MongoDB users per service; all credentials exposed today are rotated before go-live.
 - **Files:** content-type checked from the file itself; size limit; re-encoding; UUID names; never served from a path the user supplies.
-- **Abuse:** nginx rate limits plus per-account limits in Redis; account lockout; checks against breached passwords.
+- **Abuse:** nginx rate limits plus per-account limits in Redis; account lockout; checks against breached passwords. In suite mode the sign-in service does the last two.
 - **Audit:** every security-relevant action sends an `audit.events` message → `auditlog`, which can only be added to.
 
 ---
 
 ## 9. Deployment architecture
+
+Sections 9.1 to 9.4 are the stand-alone stack: it is complete in the repository and CI rehearses it. The set-up production moves to is in §9.6.
 
 ### 9.1 Physical view
 ```mermaid
@@ -657,7 +776,7 @@ MongoDB's port 27017 is reachable **only from the Pis' fixed IPs and the host**,
 | Kafka consumers | Add replicas, up to the number of partitions in the topic |
 | media-worker | Limited to the 2 GPUs (CPU replicas can be added) |
 | MongoDB reads | Reports read from the secondaries; the primary is limited by the host's hardware |
-| Beyond one host | Not supported by this architecture; would need ADR-0013 (multi-host) |
+| Beyond one host | Not possible with this stack; the suite set-up runs on two hosts (§9.6, ADR-0018) |
 
 ### 9.4 Release process
 1. CI builds images tagged with the git SHA and pushes them to GHCR.
@@ -672,6 +791,23 @@ MongoDB's port 27017 is reachable **only from the Pis' fixed IPs and the host**,
 3. **Cut-over window** (about 45 min): freeze legacy (maintenance mode), final dump, migrate, verify, go/no-go, then switch **all** `/api/*` routes and the new frontends to v2 at once.
 4. Release the Android app on the new API at the same time (PRD M9); the v1 app shows a maintenance message.
 5. Keep legacy **read-only for 30 days** as the rollback path (rollback allowed within 48 h), then archive it, retire Flask and delete the SQLite token store.
+
+With the suite's sign-in service the order is the same; ids change and people set a new password (MIGRATION_PLAN §4.1 and §8).
+
+### 9.6 Suite set-up (two hosts)
+
+Sections 9.1 to 9.4 describe the stand-alone stack. Production moves to the set-up below. It is built (`deploy/compose.suite.yml`) and **not deployed yet**.
+
+![Suite set-up](manual/images/33-suite-deployment.svg)
+
+- **Both hosts** run the gateway, the six API processes (identity, catalog, catalog-push, inventory, order, document) and a Redis of their own. The load balancer ends TLS and sends requests to either.
+- **Host 1 also** runs the background processes: outbox relays, consumers, timed jobs, media-worker, ClamAV. A second copy is not needed for normal work. Starting them on host 2 when host 1 is lost is the plan, but has not been tried yet.
+- **Shared:** the suite's database, broker, mail service and sign-in service.
+- **Nothing on a host is worth a backup.** Data, files and sessions are in the shared database.
+- **Release:** pull the images, run the schema step once, then start host 1 and host 2. Requests are served by the other host meanwhile. A release that changes the schema in a way the running build does not accept needs a short stop, because processes check the schema when they start.
+- **Scaling:** more gateways and services on more hosts; the background processes stay on one.
+
+Containers, memory limits, ports, settings and commands: [INFRASTRUCTURE §15](INFRASTRUCTURE.md#15-suite-set-up-two-hosts-and-shared-services).
 
 ---
 
@@ -700,7 +836,7 @@ Each ADR is written in full in [`docs/adr/`](adr/README.md) (context, options, d
 | 0004 | Replica set: primary on main host, secondaries on 2 Raspberry Pi 5 | Accepted |
 | 0005 | Kafka (KRaft, 3 brokers) for events between services; HTTP only for immediate questions | Accepted |
 | 0006 | Outbox stored on the changed document + relay using change streams | Accepted |
-| 0007 | EdDSA tokens verified locally via JWKS; revocation in Redis | Accepted |
+| 0007 | ES256 tokens verified locally via JWKS; revocation in Redis (own mode) | Accepted (amended 2026-12-23) |
 | 0008 | Local file volume + nginx `X-Accel-Redirect`; no object storage | Accepted |
 | 0009 | Docker Compose only; one project per host | Accepted |
 | 0010 | Vue 3 + TypeScript + Vuetify 4 + file-based routing + Zod 4 | Accepted |
@@ -710,6 +846,8 @@ Each ADR is written in full in [`docs/adr/`](adr/README.md) (context, options, d
 | 0014 | Carts stored in `orders` with `status: CART` | Accepted (implemented P5) |
 | 0015 | Quote → view and sign workflow replaces online payment | Accepted (amended 2026-11-17) |
 | 0016 | Server push over a WebSocket from `catalog-push` (announcements) | Accepted (2026-11-23) |
+| 0017 | Sign-in through the suite's sign-in service; identity-svc keeps the sessions | Accepted (2026-12-23); built, not deployed |
+| 0018 | Production on two hosts with the suite's shared database, broker and mail service | Accepted (2026-12-23); built, not deployed |
 
 ---
 
@@ -725,6 +863,8 @@ Each ADR is written in full in [`docs/adr/`](adr/README.md) (context, options, d
 | R6 | Migration of legacy data (small: ~1.8k documents) with free-text fields (shipping method, organisations) | Mapping errors | Dry runs + manual review of mapped values (Data Migration Plan) |
 | R7 | Legacy Flask stays live during the transition with its known flaws | Security exposure | Phase-0 hot-fixes already applied (`eval` removed, auth added); shortest possible transition |
 | R8 | Only staff check the free-text organisation name | Wrong organisation visibility | Organisation linking is required at approval; merge tool; audit |
+| R9 | Suite set-up: the sign-in service is on the path of every signed-in call | An outage longer than about 15 min stops all signed-in work | `OIDC_TOKEN_URL`, `JWKS_URL` and `SERVICE_TOKEN_URL` take several addresses, tried in order, for a standby; an outage never ends a session |
+| R10 | Suite set-up: one shared broker, and one host for the background processes | No events, emails, PDFs or image processing while either is down | Events wait in the outboxes; requests, scans and the catalogue keep working |
 
 ---
 
@@ -736,5 +876,9 @@ Each ADR is written in full in [`docs/adr/`](adr/README.md) (context, options, d
 | **Outbox** | Pending events saved in the same write as a state change, then published to Kafka by a relay |
 | **DLQ** | Dead-letter queue: where messages go after their retries are used up |
 | **JWKS** | JSON Web Key Set: the public keys used to verify tokens |
+| **Suite** | CIMH's applications together, with the infrastructure they share |
+| **Sign-in service** | The suite's service that signs people in for every CIMH application (OpenID Connect) |
+| **Own mode / suite mode** | Who signs people in: identity-svc itself, or the suite's sign-in service (§3.1) |
+| **Session handle** | Random value a browser or phone holds instead of a token in suite mode |
 | **Strangler** | Replacing a legacy system one route group at a time, behind the same front door |
 | **Idempotent** | Safe to apply more than once with the same result |

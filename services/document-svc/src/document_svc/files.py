@@ -24,7 +24,10 @@ from typing import Any, Protocol
 
 from PIL import Image
 
-from cimh_common.blobs import GRIDFS, BlobInfo, BlobStore, ensure_bucket_indexes, file_store_mode, open_blobs
+from cimh_common.blobs import GRIDFS, BlobInfo, BlobStore, file_store_mode, open_blobs
+from cimh_common.schema_step import check_at_start
+
+from .dbschema import ensure_files
 
 EXT = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 _ID = re.compile(r"^FIL[0-9A-Za-z]{10,40}$")
@@ -174,14 +177,9 @@ class GridFileStore:
         return self.rel_path(meta).removeprefix("protected/")
 
     async def ensure(self) -> None:
-        from cimh_common.validation import apply_validators
-
-        from .schemas import SCHEMAS
-
-        await apply_validators(self.db, SCHEMAS)
-        await self.metas.create_index("id", unique=True)
-        await self.metas.create_index("requestId")
-        await ensure_bucket_indexes(self.db, "protected")
+        """The collections and indexes; with `MONGO_SCHEMA=external` only the check that the schema step built them."""
+        if not await check_at_start(self.db, "document"):
+            await ensure_files(self.db)
 
     async def ready(self) -> bool:
         res = await self.db.command("ping")

@@ -185,8 +185,9 @@ class JwksCache:
     """Caches the issuer's JWKS.
 
     Refetches after `ttl` seconds or on an unknown `kid`, but never more often than `refetch_min_interval`, so
-    a flood of forged `kid` values cannot hammer the issuer. A failed fetch keeps the last good keys; with no
-    keys at all the answer is 503, not 401.
+    a flood of forged `kid` values cannot hammer the issuer. Calls that need a key while a fetch is running wait
+    for it (a fresh process, a new signing key); calls whose key is cached do not. A failed fetch keeps the last
+    good keys; with no keys at all the answer is 503, not 401.
     """
 
     def __init__(
@@ -203,19 +204,19 @@ class JwksCache:
         self._keys: dict[str, Any] = {}
         self._loaded = False
         self._fetched_at = float("-inf")  # last successful fetch
-        self._attempted_at = float("-inf")  # last attempt, successful or not
+        self._attempted_at = float("-inf")  # end of the last attempt, successful or not
         self._lock = asyncio.Lock()
 
     async def _refresh(self) -> None:
-        self._attempted_at = self._clock()
         try:
             jwks = await self._fetch()
         except Exception as exc:
+            self._attempted_at = self._clock()
             log.warning("jwks fetch failed; keeping %d cached keys (%s)", len(self._keys), type(exc).__name__)
             return
         self._keys = _parse_keys(jwks)
         self._loaded = True
-        self._fetched_at = self._attempted_at
+        self._fetched_at = self._attempted_at = self._clock()
 
     def _wants_fetch(self, kid: str) -> bool:
         now = self._clock()
@@ -223,7 +224,8 @@ class JwksCache:
         return (stale or kid not in self._keys) and now - self._attempted_at >= self._min_interval
 
     async def get(self, kid: str) -> Any:
-        if self._wants_fetch(kid):
+        someone_fetches = kid in self._keys and self._lock.locked()  # a stale key is good enough meanwhile
+        if self._wants_fetch(kid) and not someone_fetches:
             async with self._lock:
                 if self._wants_fetch(kid):
                     await self._refresh()
@@ -430,16 +432,22 @@ def cookie_values(request: HTTPConnection, name: str) -> list[str]:
     return out
 
 
-def extract_tokens(request: Request) -> tuple[list[str], bool]:
-    """Return (candidate tokens, from_cookie). Bearer wins over cookies; cookies: every access_token, ours first."""
+def extract_tokens(request: HTTPConnection) -> tuple[list[str], bool]:
+    """Return (candidate tokens, from_cookie). Bearer wins over cookies; cookies: every access_token, ours first.
+
+    In `suite` mode the gateway's session check supplies the header and no cookie of ours carries a token: a
+    cookie of that name was set by someone else, so it is not read.
+    """
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         token = auth[7:].strip()
         return ([token] if token else []), False
+    if auth_mode() == "suite":
+        return [], False
     return cookie_values(request, ACCESS_COOKIE)[:MAX_COOKIE_CANDIDATES], True
 
 
-def extract_token(request: Request) -> tuple[str | None, bool]:
+def extract_token(request: HTTPConnection) -> tuple[str | None, bool]:
     """Return (token, from_cookie): the first candidate of `extract_tokens`."""
     tokens, from_cookie = extract_tokens(request)
     return (tokens[0] if tokens else None), from_cookie

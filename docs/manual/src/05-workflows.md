@@ -16,6 +16,8 @@ Source: [PRD §5](../PRD.md), [TAD §7](../TAD.md).
 
 Account statuses: see [Chapter 2.2](02-users-roles-apps.md#22-account-life-cycle).
 
+**With the suite's sign-in service** (production, not deployed yet) steps 1 and 2 happen on its pages. Everyone waits for a decision, `@cimh.edu.bb` addresses too. The admin decides in SIA under Pending accounts: an organisation (on record or a new name) and customer or staff, or a reason for refusing. identity-svc passes the decision on, and the sign-in service records it and emails the person. If SIA says the decision could not be confirmed, reload the list before deciding again.
+
 ## 5.2 Submitting a request
 
 1. A customer (an active member-organisation `user`) adds items to the cart. Pro Bono items are capped at their per-request maximum.
@@ -75,7 +77,7 @@ Every scan is sent with an **Idempotency-Key**, so a mobile scan replayed from t
 
 ![Protected download](images/17-protected-download.svg)
 
-document-svc checks the caller's permission: staff and admins always have access; a customer must own the request or belong to the same organisation, which document-svc confirms with order-svc. If allowed, nginx streams the file from a hidden internal location. Files are never served from a path the user supplies.
+document-svc checks the caller's permission: staff and admins always have access; a customer must own the request or belong to the same organisation, which document-svc confirms with order-svc. If allowed, nginx streams the file from a hidden internal location. Files are never served from a path the user supplies. In the suite set-up files are in the database, and document-svc sends them itself after the same check.
 
 ## 5.8 Notifications (emails)
 
@@ -95,4 +97,4 @@ document-svc checks the caller's permission: staff and admins always have access
 | Cancelled | Customer + staff (`cancellation` list) |
 | Low stock | Staff |
 
-All emails are sent by notification-svc through the CIMH mail server, at most once per event, with retries and the DLQ if sending keeps failing.
+All emails are sent by notification-svc through the CIMH mail server, at most once per event, with retries and the DLQ if sending keeps failing. In the suite set-up notification-svc decides who gets which mail and publishes one event per mail (`notify.outbound`); the suite's mail service holds the templates and sends. The mails about registering and approving an account (the first four rows, except the suspension mail) then come from the sign-in service itself.

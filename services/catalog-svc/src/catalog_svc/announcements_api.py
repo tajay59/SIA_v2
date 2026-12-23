@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFi
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cimh_common.auth import ACCESS_COOKIE, Principal, cookie_values
+from cimh_common.auth import Principal, extract_tokens
 from cimh_common.authz import optional_principal, require_admin
 from cimh_common.blobs import BlobStore
 from cimh_common.errors import ProblemError, forbidden, unauthorized
@@ -232,9 +232,10 @@ def origin_allowed(ws: WebSocket, allowed: tuple[str, ...]) -> bool:
 
 
 async def socket_principal(ws: WebSocket) -> Principal | None:
-    """The staff principal from the access cookie (a browser can't set headers on a WebSocket)."""
+    """The staff principal: from the access cookie (a browser can't set headers on a WebSocket), or in `suite`
+    mode from the header the gateway's session check puts on the upgrade request."""
     verifier = getattr(ws.app.state, "token_verifier", None)
-    tokens = cookie_values(ws, ACCESS_COOKIE)[:4]
+    tokens = extract_tokens(ws)[0]
     if verifier is None or not tokens:
         return None
     for t in tokens:

@@ -4,8 +4,10 @@
 # along (cookies, Origin, X-CSRF-Token, a phone's bearer handle), never its body.
 location = /_session {
   internal;
-  set $up ${GATEWAY_UPSTREAM_IDENTITY};
-  proxy_pass http://$up/api/identity/v1/internal/session;
+  # Its own variable: nginx shares variables between a request and this check, which runs after the request's
+  # `set $up`; setting `$up` here would send every API call to identity-svc.
+  set $session_up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$session_up/api/identity/v1/internal/session;
   proxy_pass_request_body off;
   proxy_http_version 1.1;
   proxy_set_header Connection "";
@@ -95,6 +97,11 @@ location = /app/signed-in {
   add_header Cache-Control no-store always;
   return 200 '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SIA Mobile</title><h1>Go back to SIA Mobile</h1><p>The app did not open by itself. Open SIA Mobile and press Sign in again.</p></html>';
 }
+# Links of the web apps to other sites: the build holds these paths, the deployment the addresses.
+location = /go/account { return 302 "${GATEWAY_ACCOUNT_URL}"; }
+location = /go/account-admin { return 302 "${GATEWAY_ACCOUNT_ADMIN_URL}"; }
+location = /go/shop { return 302 "${GATEWAY_SHOP_URL}"; }
+
 # The load balancer's health check: a host whose session service is not ready must leave the pool.
 location = /health {
   set $up ${GATEWAY_UPSTREAM_IDENTITY};

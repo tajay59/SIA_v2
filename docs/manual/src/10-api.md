@@ -40,6 +40,8 @@ Shared schemas (Problem, Money, Address, paging) live in [common.yaml](../api/co
 |---|---|
 | SHOP / SIA | HttpOnly cookies + `X-CSRF-Token` header (double-submit); a repeated cookie name (another app on the host) never replaces ours: the first `access_token` that verifies is used |
 | SIA Mobile | `client: "mobile"` login → Bearer tokens in Keystore; refresh issues a new refresh token each time |
+| SHOP / SIA in the suite set-up (not deployed yet) | `GET /auth/login` sends the browser to the suite's sign-in service and back to `/auth/callback`. The browser holds only a session handle cookie and the CSRF cookie; the gateway exchanges the handle for the token on every call. No refresh call: 401 `SESSION_ENDED` = sign in again |
+| SIA Mobile in the suite set-up (not deployed yet) | The phone's browser opens `GET /auth/mobile/start`; the app trades the code it gets back at `POST /auth/mobile/exchange` for a session handle and sends that as Bearer. It lasts just under 7 days |
 | Services | `/internal/service-token` (5 min), internal network only; `/internal/*` is never routed by nginx. Service tokens are refused on user endpoints. `GET /internal/codes/{codeRef}` lets notification-svc (only) claim a code once |
 
 Rate limits are 20 requests/s per IP for the API in general and 5/min on auth endpoints. Exceeding them returns `429` with `Retry-After`.
@@ -82,6 +84,8 @@ Status diagrams: [Chapter 5](05-workflows.md#53-paid-request-quote-to-delivery).
 | inventory | `/sites`, `/sites/{s}/locations`, `/locations/{l}/shelves`, `/shelves/{b}` (+ `/units`), `/units/{b}`, `/labels`, `/stow`, `/pick`, `/relocate`, `/assign`, `/unassign`, `/products/{id}/stock`, `/stock/low`, `/assignments`, `/history` |
 | orders | `/cart`, `/cart/lines/{productId}`, `/requests`, `/requests/{id}` + the actions in §10.4 |
 | documents | `POST /files`, `GET /files/{id}` (X-Accel-Redirect), `DELETE /files/{id}`, `GET/PUT/DELETE /requests/{id}/invoices/{kind}` (staff: the request's one invoice / commercial invoice, opened, revised or voided), `GET /requests/{id}/agreement-preview` (staff: the agreement before it is sent, marked as a preview, never stored), `GET /requests/{id}/invoice-draft`, `POST /requests/{id}/invoice-preview`, `POST /requests/{id}/invoices` (staff invoice builder, legacy SIA layout) |
+
+In the suite set-up, identity's operations for passwords, codes, refresh, MFA, roles, suspension and JWKS answer 404, because the sign-in service does that work ([API Specification](../api/README.md)).
 
 The full catalogue with roles, and the **legacy → v2 endpoint mapping**, is in the [API Specification](../api/README.md#5-endpoint-catalogue).
 

@@ -6,7 +6,7 @@
 | **Document owner** | T. Edwards |
 | **Related documents** | [TAD §8](TAD.md) · [TRD §4.2, §5](TRD.md) · [BSD §3](BSD.md) · [API §2–3](api/README.md) · [APD](APD.md) · [Manual](manual/index.html) |
 | **Method** | STRIDE per component and trust boundary; risk = likelihood × impact (L/M/H) |
-| **Last updated** | 2026-11-06 |
+| **Last updated** | 2026-12-23 |
 
 ---
 
@@ -15,7 +15,8 @@
 A systematic analysis of **what needs protecting, the threats against it, and the controls that reduce each threat**. It is the checklist for the pre-launch security review (PRD goal: zero critical findings) and for every code review touching auth, data access, files or infrastructure.
 
 - **In scope:** SHOP, SIA, SIA Mobile, nginx, the 6 services and media-worker, Kafka, Redis, MongoDB replica set (host + 2 Pis), the file volume, backups, CI/CD, and the legacy Flask app during the transition.
-- **Out of scope:** the CIMH mail server and corporate network (dependencies; their owners secure them), OpenArt.ai (used offline for one image only).
+- **Two set-ups:** the tables describe the stand-alone set-up, where identity-svc signs people in (`AUTH_MODE=own`). Production will use the suite's sign-in service and shared infrastructure (`AUTH_MODE=suite`; built, **not deployed yet**). What changes then is in **§4.1**, in one place.
+- **Out of scope:** the inside of the suite's sign-in service, database, broker, mail service and load balancer (§4.1 says what we rely on them for), the CIMH mail server and corporate network (dependencies; their owners secure them), OpenArt.ai (used offline for one image only).
 
 ## 2. Assets
 
@@ -51,12 +52,60 @@ A systematic analysis of **what needs protecting, the threats against it, and th
 |---|---|---|
 | **TB1** Internet → nginx | All client traffic | TLS 1.2+, HSTS, rate limits, request size limits, security headers |
 | **TB2** nginx → services | `/api/*` proxied | Internal network `app`; services still authenticate every request (no trust in nginx headers other than `X-Forwarded-*` from the known proxy) |
-| **TB3** Service → service | Internal HTTP | Service tokens (5 min), `/internal/*` never routed by nginx |
+| **TB3** Service → service | Internal HTTP | Service tokens (15 min, one client per service, the scope is checked), `/internal/*` never routed by nginx |
 | **TB4** Services → data (MongoDB, Kafka, Redis) | Queries, events | `data` network is internal; per-service MongoDB users with least privilege; Kafka/Redis passwords; no host ports published |
 | **TB5** Main host ↔ Pis | Replication | TLS + keyfile/x.509; firewall allows only the 3 fixed IPs |
 | **TB6** Host / Pi B → other CIMH site | Backups | restic (encrypted client-side), append-only credentials |
 | **TB7** Developer / CI → production | Deploys | GitHub Actions, protected branch, environment approval, SSH deploy key limited to `docker compose` |
 | **TB8** Mobile device ↔ API | Offline queue | Keystore-encrypted tokens; queued scans hold no personal data |
+
+### 4.1 With the suite's sign-in service (`AUTH_MODE=suite`)
+
+**What we trust the sign-in service with.** It decides who a person is, checks the password and the second factor, and gives the roles. A mistake or a break-in there is a break-in here: whoever controls its signing key can be anyone in SHOP and SIA. We limit this in three ways:
+- Every service still checks signature, issuer, audience and expiry of every token itself. A token made for another application is refused.
+- Roles are read only from the audience they belong to: a SHOP token never gives staff rights.
+- Ownership checks (T-12), quotes, stock rules and the audit log stay in the platform.
+
+**Boundaries that change:**
+
+| Boundary | In suite mode |
+|---|---|
+| **TB1** Internet → load balancer → gateway | The load balancer ends TLS. The gateway speaks HTTP and believes `X-Forwarded-For` only from the addresses in `GATEWAY_TRUSTED_PROXIES`. Its ports must be closed to everyone else by the host firewall |
+| **TB2** Gateway → services | The gateway asks identity-svc about the session of every API call, **removes any `Authorization` header the client sent** and puts the token there. Services still verify the token |
+| **TB3** Service → service | Tokens come from the sign-in service; each service has its own client secret |
+| **TB4** Services → data | Shared database and broker, over TLS, with this platform's own users. Service users hold no schema rights; the schema step has its own user |
+| **TB5** Main host ↔ Pis | Does not exist |
+| **TB9** identity-svc ↔ sign-in service | Sign-in, refresh, service tokens, approvals, profile. Client secrets; answers verified against its published keys |
+| **TB10** Sign-in service → gateway | `POST /auth/backchannel-logout`: allowed only from `GATEWAY_BACKCHANNEL_ALLOW`, and the logout token's signature is verified |
+| **TB11** Host 2 → host 1 | ClamAV (port 3310) has no sign-in of its own: the firewall must admit only host 2 |
+
+**What browsers and phones hold.** A random session handle, never a token. MongoDB keeps a SHA-256 of the handle and the tokens encrypted with `DATA_KEY`, so a copy of the database gives nobody a session.
+
+| | Browser | SIA Mobile |
+|---|---|---|
+| Handle | Cookie `stores_session` (SHOP) or `sia_session` (SIA): `HttpOnly; Secure; SameSite=Lax`, this host only, path `/api` | Sealed with a key in the Android Keystore; sent as `Authorization: Bearer` |
+| Protection against forged requests | Every change needs the CSRF token in a header **and** the app's own `Origin`; otherwise 403 `CSRF_FAILED` | Not needed: no cookie is sent |
+| How it is obtained | Sign-in with `state`, `nonce` and PKCE, tied to the browser that started it by a short-lived cookie | A one-time code (60 s, stored as a hash) that comes back through the app's own link and works only with the app's PKCE secret |
+| How it ends | Signing out, a sign-out or suspension at the sign-in service, or just under 7 days | The same |
+
+**Who owns the identity threats (§5.1 and T-12) in suite mode:**
+
+| ID | Owner | What stays here |
+|---|---|---|
+| T-01 Password guessing | Sign-in service | 30 sign-in starts and returns per minute per address at the gateway |
+| T-02 Finding out who has an account | Sign-in service | SHOP and SIA have no sign-in or sign-up form |
+| T-03 Stolen refresh token | **Shared** | Refresh tokens never leave the server; a lease keeps two processes from using one twice, which the sign-in service would treat as theft |
+| T-04 Admin takeover | **Shared** | The second factor is the sign-in service's. The platform audits every admin action; admin sessions are not shortened to 8 h |
+| T-05 False claim of an organisation | **Shared** | A Stores admin decides every sign-up in SIA, `@cimh.edu.bb` included. The admin role cannot be given there |
+| T-06 Forged token | **Shared** | The same check in every service (T-06). The signing key is the sign-in service's |
+| T-07 Code guessing | Sign-in service | – |
+| T-08 Denied acceptance | Platform | Unchanged |
+| T-09 Suspended user keeps working | **Shared** | Suspension happens there. Its logout call deletes the sessions at once. Should that call be lost, the refresh is refused, so access ends within 15 minutes |
+| T-10 Session theft by script | Platform | Unchanged, and a script finds no token |
+| T-11 Forged cross-site request | Platform | CSRF token and `Origin`, checked in one place (the session check) |
+| T-12 Reading other people's data | Platform | Unchanged |
+
+**New risks:** the sign-in service being down stops all signed-in work after at most 15 minutes (TAD §12, R9). `DATA_KEY` must be the same on both hosts (replacing it: §7). The erasure of an account is confirmed by typing its email, because the platform no longer knows a password; the endpoint still needs an admin.
 
 ## 5. Threats and controls (STRIDE)
 
@@ -71,7 +120,7 @@ Status: ✅ designed (in TAD/TRD/API) · 🛠 build task · ⚠ residual risk ac
 | T-03 | S | Stolen refresh token reused | H | Rotation on every refresh; **reuse detection revokes the whole session family**; HttpOnly cookies (web), Keystore (mobile) | ✅ |
 | T-04 | S | Admin account takeover | H | **TOTP MFA required for admin** (TRD TR-AUTH-9, Must); admin sessions 8 h max; audit of every admin action; alert on admin login from a new IP | ✅ |
 | T-05 | S/E | Malicious registrant claims a member organisation | M | **Admin approval** with organisation link; domain match hint; `@cimh.edu.bb` auto-approve only after email verification and **no request rights** | ✅ |
-| T-06 | E | JWT forgery / algorithm confusion | H | EdDSA only; library pinned to `alg=EdDSA`; key from JWKS by `kid`; `exp`, `nbf`, `iss`, `aud` checked | ✅ |
+| T-06 | E | JWT forgery / algorithm confusion | H | ES256 only; library pinned to `alg=ES256`; header `typ: at+jwt` required; key from JWKS by `kid`; `exp`, `iss`, `aud` checked; the role is accepted only from the audience it belongs to | ✅ |
 | T-07 | S | Verification / reset code guessing | M | 6 digits, hashed, 15 min, 5 attempts (then `CODE_ATTEMPTS_EXCEEDED`), 3 resends/hour, rate-limited endpoint; a reset checks the new password before the code, so a refused password never uses the code up (2026-11-26) | ✅ |
 | T-08 | R | User denies having accepted a quote | M | Acceptance records user, time, IP **and the signed agreement file** (SHA-256), stamped with the quote version it was signed for; `auditlog` (insert-only) | ✅ |
 | T-09 | E | Suspended user keeps working with a live token | M | Suspension writes revoke-all marker in Redis, checked on every request | ✅ |
@@ -137,7 +186,7 @@ Status: ✅ designed (in TAD/TRD/API) · 🛠 build task · ⚠ residual risk ac
 | T-39 | I | Lost/stolen staff phone | M | Tokens in Keystore; app lock with device credential after 5 min inactivity; admin can revoke sessions (suspend / logout-all) | ✅ (TR-SEC-11) |
 | T-40 | T | Replayed or tampered offline scans | L | Idempotency key per scan; server re-validates everything; queue holds no tokens | ✅ |
 | T-41 | I | Traffic interception on warehouse Wi-Fi | M | HTTPS only (`cleartextTrafficPermitted=false`); certificate pinning (built: ISRG Root X1, X2 and Root YE, pin set expiring 2027-12-31 so a CA change can't lock staff out; pins are roots rather than intermediates because Let's Encrypt rotates intermediates; CIMH CA added if production uses one) | ✅ (TR-SEC-11) |
-| T-42 | S/I | Cross-site WebSocket hijacking: another site opens the announcement socket with the visitor's cookies | M | Handshake refused (HTTP 403) unless `Origin` is the SHOP/SIA origin (`PUSH_ORIGINS`, else the request's own host); the socket only sends announcements, never personal data; `app=sia` needs a staff access cookie, verified + revocation-checked, closed 4401 at token expiry | ✅ (2026-11-23) |
+| T-42 | S/I | Cross-site WebSocket hijacking: another site opens the announcement socket with the visitor's cookies | M | Handshake refused (HTTP 403) unless `Origin` is the SHOP/SIA origin (`PUSH_ORIGINS`, else the request's own host); the socket only sends announcements, never personal data; `app=sia` needs a staff access cookie (in suite mode the token the gateway adds), verified + revocation-checked, closed 4401 at token expiry | ✅ (2026-11-23) |
 | T-43 | D | Socket exhaustion: thousands of idle WebSockets from one place starve catalog-push | M | `limit_conn 20` per address at nginx; `PUSH_MAX_SOCKETS` per worker (1013, the client falls back to polling); separate container with its own memory limit; client frames ignored, > 1 KB closes 1009; alert `PushSocketsNearCap` | ✅ (2026-11-23) |
 | T-44 | T | Message injection through an announcement (script in the banner, a phishing link) | M | Admin-only (MFA) and audited; plain text rendered as text (no HTML); links only `https://…`, a site path `/…`, or a product id (checked: exists, active, on SHOP when SHOP shows it); confirm before publishing; End now removes it everywhere at once | ✅ (2026-11-23) |
 | T-45 | T/R | An issued invoice silently changed or withdrawn (customer pays against a figure that no longer exists; a paid invoice rewritten) | M | One current invoice per kind; every save is a new revision with its own PDF, the earlier ones kept and audited (`invoice.created/revised/voided`); read-only once the request is marked paid, then only an administrator can void (reason required); voided numbers stay used; replaced/voided PDFs are 404 for customers, staff-only downloads | ✅ (2026-11-24) |
@@ -162,10 +211,12 @@ Status: ✅ designed (in TAD/TRD/API) · 🛠 build task · ⚠ residual risk ac
 
 | Secret | Holder | Storage | Rotation |
 |---|---|---|---|
-| JWT signing key (Ed25519) | identity-svc | Docker secret | Yearly; JWKS publishes old + new keys during overlap |
+| JWT signing key (EC P-256, ES256); own mode only | identity-svc | Docker secret | Yearly; JWKS publishes old + new keys during overlap |
 | MongoDB users (`svc_*`, `admin_ops`, `svc_backup`) | Each service / ops | Docker secrets | Yearly + on staff change |
 | Kafka SASL, Redis ACL | Services | Docker secrets | Yearly |
-| Service credentials (for `/internal/service-token`) | Each service | Docker secrets | Yearly |
+| Service client secrets (`SERVICE_SECRET`, one per service) | Each service, and whoever issues the tokens: identity-svc in own mode, the sign-in service in suite mode | Docker secrets | Yearly |
+| Sign-in client secrets of SHOP and SIA (suite mode) | identity-svc and the sign-in service | Secret files | Yearly |
+| `DATA_KEY` (encrypts TOTP secrets in own mode, session tokens in suite mode) | identity-svc, the same on both hosts | Secret file | After an exposure only. In suite mode: stop identity-svc on both hosts, replace the key on both, start again. Everybody signs in again: a session made with the old key answers 401 and is removed when its time is up. **A host started with a wrong key ends the session of every browser that reaches it**: compare the key's checksum on both hosts before a start. identity-svc logs `a session cannot be opened with this DATA_KEY` |
 | SMTP (CIMH mail) | notification-svc | Docker secret | Per CIMH IT policy |
 | restic repository key | Backup job + **offline copy in a safe** | Pi B secret file + paper/USB in safe | Never lost; change on custodian change |
 | TOTP secrets | identity-svc (encrypted field) | MongoDB, encrypted with a key from Docker secret | On reset |

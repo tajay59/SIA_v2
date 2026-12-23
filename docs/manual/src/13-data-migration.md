@@ -8,6 +8,8 @@ Source: [Data Migration Plan](../MIGRATION_PLAN.md). Moves the real data (refere
 
 How existing data moves from the legacy Flask system into v2 **without loss**: what moves, how each field is transformed, how it is checked, the dry-run schedule, the cut-over steps and how to roll back.
 
+**Two targets.** The plan was written for the stand-alone stack with its own sign-in. Production will run behind the suite's sign-in service. The mapping, checks and order stay the same; what differs is in **13.4.1** (accounts and ids), at the end of **13.8** (runbook) and at the end of **13.9** (messages).
+
 ## 13.2 Source and target
 
 | | Source (legacy) | Target (v2) |
@@ -65,6 +67,22 @@ Consequence for [TAD §9.5](../TAD.md) (strangler): the **front-end/route switch
 | Validators | Target `$jsonSchema` at `moderate`/`warn` during apply (BSD §7), switched to `strict` after verify |
 | Re-runnable | Target is wiped and rebuilt from the dump on every run until sign-off; never mutates the source |
 
+### 13.4.1 Behind the suite's sign-in service
+
+In production people will sign in through the suite's sign-in service (built, **not deployed yet**; TAD §3.1). Then **every account and organisation id changes** to the id the sign-in service uses, and no password is carried over. The converter does this with `--mode suite`; without it, it works as described in the rest of this plan.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Dry run: `python tools/migrate/legacy_to_v2.py <export> <out> --mode suite` (`--suite-listing <file>`: accounts and organisations the sign-in service already has) | `report.json`, section `suite`, and `org-matches.local.json`. **Exit code 1 while customers without an organisation remain** (`assign` lists their ids) |
+| 2 | An admin gives each of those customers an organisation (`--assign <file>`) and confirms organisations that already exist there (`--org-matches <file>`). Run step 1 again | Once nobody is left, the same command also writes `suite-import.json`: personal data, never commit or mail it |
+| 3 | Import that file into the sign-in service | A map: old account → new id, old organisation → new id |
+| 4 | Convert: the command of step 1 with `--map <map>` and the **same** `--assign` and `--org-matches` files, into an empty folder | The files to load. **Exit code 3 and nothing written** if an account or organisation is missing from the map |
+| 5 | Load the data and the files | With files in GridFS: `load_files_prod.sh` with `FILE_STORE=gridfs` (scans, then runs `files_to_gridfs.py`) |
+
+**Who gets what:** customers become clients of SHOP. Staff get the three staff roles of SIA; admins get those and the administrator role. Staff who have an old request can also sign in to SHOP. Staff and admins belong to the organisation `CIMH`; customers with an institute address to `CIMH (customers)`.
+
+**Not known yet:** the formats of the import file and the map are our assumption. Check them with the sign-in service's importer before the first rehearsal; they are defined in one file, `tools/migrate/suite_accounts.py`. `dr1.py` (the checks of a dry run) has not been run on `--mode suite` output, and `load_prod.sh` loads only into the stand-alone stack's own database container.
+
 ## 13.5 Mapping by collection
 
 Field-level targets are in the [BSD](../BSD.md). Order of execution follows dependencies.
@@ -82,6 +100,8 @@ Field-level targets are in the [BSD](../BSD.md). Order of execution follows depe
 | — | `kind:"settings"` with defaults (30 / 3 / 48 / 90 / 180) · `kind:"counter"` `product` = max(`product.number`) |
 
 ### M02 `organisations` (new) and `accounts`
+The table is the own-sign-in target. With the suite's sign-in service: `id` and `organisationId` come from the map, `passwordHash`, `legacyPasswordHash` and `verifiedAt` are not written, and `country`, `department` and `phone` go to the sign-in service instead.
+
 1. **Organisations** are created from distinct values found in `orders.shipto.organization` / `billedto.organization` and account data, normalised (trim, case-fold), **reviewed by an admin** in the dry-run report (merge duplicates, set country). CIMH itself becomes an organisation for `@cimh.edu.bb` accounts.
 2. **Accounts:**
 
@@ -216,6 +236,19 @@ Window: a weekday **after 17:00 Barbados time**, 2 hours reserved (expected ~45 
 | T-1:15 | Lift maintenance; post "We've upgraded" notice | Admin |
 | T+1 h | Watch alerts (errors, logins, 403/404), keep legacy read-only VM/containers stopped but intact | Ops |
 
+**With the suite's sign-in service** the runbook has the same order. What is different:
+
+| T | Step | Owner |
+|---|---|---|
+| Before T-5 d | Dry run in suite mode until nobody lacks an organisation (§13.4.1, steps 1 and 2) | Admin + tech lead |
+| T-5 d | The notice also says: you will set a **new password**; one account for every CIMH application (§13.9) | Admin |
+| T-1 d | Staff send every scan that waits in a phone, then install the new app. **The old queue cannot be sent after the switch**: it belongs to account ids that no longer exist | Staff |
+| T-1 d | Database roles applied, schema step run, services healthy on both hosts with an empty database (Chapter 14.15) | Tech lead |
+| T-0:20 | Import the accounts into the sign-in service **without sending mail**, keep the map, then convert with it (§13.4.1, steps 3 and 4) | Tech lead |
+| T-0:45 | Role logins with accounts that already exist at the sign-in service; "existing password" does not apply | Staff + admin |
+| T-1:00 | The switch is made at the load balancer, not at a local nginx | Ops |
+| After T-1:15 | Send the invitation mails. Each new person sets a password from the link in it | Admin |
+
 ## 13.9 Communication
 
 | Audience | Message | When |
@@ -224,6 +257,17 @@ Window: a weekday **after 17:00 Barbados time**, 2 hours reserved (expected ~45 
 | Customers with SUBMITTED paid orders | Your request will now receive a formal quote; you'll accept by signing an agreement | T+1 d |
 | Staff | Training on SIA v2 + mobile app update (install from internal distribution) before T-0 | T-7 d |
 | Admins | Review the organisation list and unassigned customers (dry-run report) | Before DR-2 |
+
+**With the suite's sign-in service** the messages change. The first notice goes out **five days before** the switch.
+
+| Audience | Message | When |
+|---|---|---|
+| Everyone | Maintenance window. Afterwards you sign in on the CIMH sign-in page, with one account for every CIMH application. **Your old password will not work: set a new password from the email we send after the switch.** The link works for 7 days; after that use "Forgot password" | T-5 d; the email itself after the switch |
+| People who already have a CIMH account | Sign in with that account and its password. Nothing to set | T-5 d |
+| Staff with phones | **Before the switch:** open the app, send all waiting scans and check that the queue is empty, then install the new app. Scans still waiting in the old app are lost. **Afterwards:** sign in through the phone's browser, once a week | T-5 d, reminder T-1 d |
+| Staff and admins | A second factor is required for SIA and is set up at the first sign-in | T-5 d |
+| Admins | New sign-ups wait in SIA under Pending accounts, `@cimh.edu.bb` addresses too. Roles and suspensions are managed at the sign-in service | T-5 d |
+| People who work with exports or reports | Account and organisation ids change; do not match on old ids | T-5 d |
 
 ## 13.10 Rollback
 

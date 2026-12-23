@@ -5,7 +5,7 @@ info:
   description: |
     Accounts, registration and approval, login/tokens, profile, organisations, roles, audit log.
     Owns collections `accounts`, `temp`, `organisations`, `auditlog` (BSD §5.1–5.4), and `sessions`,
-    `signin_states` (the session service).
+    `signin_states`, `mobile_codes` (the session service, BSD §5.13).
 
     **Two modes (`AUTH_MODE`).** `own` (dev, CI): this service signs people in itself and issues the tokens.
     `suite`: the suite's sign-in service does (OpenID Connect), and this service keeps the session behind the

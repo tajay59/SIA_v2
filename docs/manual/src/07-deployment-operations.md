@@ -4,6 +4,14 @@
 
 Source: [TAD §9–10](../TAD.md), [TRD §6–8](../TRD.md).
 
+**Two set-ups.** Sections 7.1 to 7.5 describe the stand-alone stack: one host that runs everything, and two Raspberry Pis. It is complete in the repository and CI rehearses it. Production moves to the **suite set-up**: two hosts behind a load balancer, with the suite's shared database, broker, mail and sign-in service. It is built and **not deployed yet**.
+
+![Suite set-up](images/33-suite-deployment.svg)
+
+- Both hosts run the gateway and the services. Host 1 also runs the background processes and the virus scanner; while it is down, uploads are refused and events, emails, PDFs and images wait.
+- Release: run the schema step once, then start host 1, then host 2.
+- Containers, limits, ports, settings, secrets and failures: [Chapter 14.15](14-infrastructure.md).
+
 ## 7.1 Machines
 
 ![Deployment](images/06-deployment.svg)

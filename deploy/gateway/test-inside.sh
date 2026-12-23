@@ -14,10 +14,12 @@ echo sia-index > /srv/web/sia/index.html
 export NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx/conf.d
 export GATEWAY_RESOLVER=127.0.0.11 GATEWAY_SIGNIN_RATE=30r/m GATEWAY_MEDIA_CACHE_SIZE=16m
 export GATEWAY_CSP_CONNECT='wss://$host' GATEWAY_ERROR_BASE=https://errors.example
-export GATEWAY_UPSTREAM_IDENTITY=127.0.0.1:9001 GATEWAY_UPSTREAM_CATALOG=127.0.0.1:9001
-export GATEWAY_UPSTREAM_PUSH=127.0.0.1:9001 GATEWAY_UPSTREAM_INVENTORY=127.0.0.1:9001
-export GATEWAY_UPSTREAM_ORDER=127.0.0.1:9001 GATEWAY_UPSTREAM_DOCUMENT=127.0.0.1:9001
-export GATEWAY_UPSTREAM_NOTIFICATION=127.0.0.1:9001
+export GATEWAY_UPSTREAM_IDENTITY=127.0.0.1:9001 GATEWAY_UPSTREAM_CATALOG=127.0.0.1:9002
+export GATEWAY_UPSTREAM_PUSH=127.0.0.1:9003 GATEWAY_UPSTREAM_INVENTORY=127.0.0.1:9004
+export GATEWAY_UPSTREAM_ORDER=127.0.0.1:9005 GATEWAY_UPSTREAM_DOCUMENT=127.0.0.1:9006
+export GATEWAY_UPSTREAM_NOTIFICATION=127.0.0.1:9007
+export GATEWAY_ACCOUNT_URL=https://signin.example/profile GATEWAY_ACCOUNT_ADMIN_URL='https://signin.example/admin?view=people'
+export GATEWAY_SHOP_URL=http://shop.example:8080 GATEWAY_BUILT_MODE_FILE=/tmp/auth-mode
 export GATEWAY_TRUSTED_PROXIES=127.0.0.2 GATEWAY_BACKCHANNEL_ALLOW=127.0.0.3 GATEWAY_METRICS_ALLOW="127.0.0.4, 192.0.2.0/24"
 
 # Stub upstreams. The session stub answers by the cookie `stub`, or by a phone's handle sent as Bearer;
@@ -25,6 +27,12 @@ export GATEWAY_TRUSTED_PROXIES=127.0.0.2 GATEWAY_BACKCHANNEL_ALLOW=127.0.0.3 GAT
 cat > /etc/nginx/conf.d/stub.conf <<'STUB'
 server {
   listen 127.0.0.1:9001;
+  listen 127.0.0.1:9002;
+  listen 127.0.0.1:9003;
+  listen 127.0.0.1:9004;
+  listen 127.0.0.1:9005;
+  listen 127.0.0.1:9006;
+  listen 127.0.0.1:9007;
   access_log off;
   location = /api/identity/v1/internal/session {
     if ($http_x_session_app = "") { return 400; }
@@ -54,12 +62,13 @@ server {
     return 200 "media $msec $request_id\n";
   }
   location / {
-    return 200 "uri=[$request_uri] method=[$request_method] auth=[$http_authorization] realip=[$http_x_real_ip] xff=[$http_x_forwarded_for] proto=[$http_x_forwarded_proto] range=[$http_range] ifrange=[$http_if_range] app=[$http_x_session_app] host=[$http_host]\n";
+    return 200 "port=[$server_port] uri=[$request_uri] method=[$request_method] auth=[$http_authorization] realip=[$http_x_real_ip] xff=[$http_x_forwarded_for] proto=[$http_x_forwarded_proto] range=[$http_range] ifrange=[$http_if_range] app=[$http_x_session_app] host=[$http_host]\n";
   }
 }
 STUB
 
 render() {  # render <auth mode> <file store>
+  echo "$1" > /tmp/auth-mode
   GATEWAY_AUTH_MODE=$1 GATEWAY_FILE_STORE=$2 sh /gateway/render-lists.sh >/dev/null
   GATEWAY_AUTH_MODE=$1 GATEWAY_FILE_STORE=$2 /docker-entrypoint.sh nginx -t -q >/tmp/render.log 2>&1 || {
     cat /tmp/render.log
@@ -93,10 +102,34 @@ METRICS=http://127.0.0.1:9201
 SENT='Authorization: Bearer sent-by-the-client'
 
 # --- the start-up step refuses what it cannot read
+echo suite > /tmp/auth-mode
 if GATEWAY_AUTH_MODE='' GATEWAY_FILE_STORE=local sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "no auth mode accepted"; else ok "no auth mode: refused"; fi
 if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=s3 sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "unknown file store accepted"; else ok "unknown file store: refused"; fi
 if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local GATEWAY_METRICS_ALLOW='10.0.0.1; allow all' sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "bad list entry accepted"; else ok "bad list entry: refused"; fi
 
+if GATEWAY_AUTH_MODE=own GATEWAY_FILE_STORE=local sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "web apps built for the other mode accepted"; else ok "web apps built for the other mode: refused"; fi
+if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local GATEWAY_BUILT_MODE_FILE=/none sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "unknown web build accepted"; else ok "unknown web build: refused"; fi
+for a in '' 'signin.example' 'https://a.example/";return 200 "x'; do
+  if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local GATEWAY_ACCOUNT_URL="$a" sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "account address '$a' accepted"; else ok "account address '$a': refused"; fi
+done
+if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local sh /gateway/render-lists.sh >/dev/null 2>&1; then ok "good settings: accepted"; else bad "good settings refused"; fi
+
+# Every API path reaches its own service (each stub has its own port). The session check runs inside the same request
+# and nginx shares variables with it, so it must not change the address the request goes to.
+own_service() {  # own_service <mode>
+  while read -r port path; do
+    status 200 "$1: $path" -b stub=active "$SIA$path"
+    has "$1: $path reaches its own service" "port=[$port]"
+  done <<'PATHS'
+9001 /api/identity/v1/me
+9002 /api/catalog/v1/products
+9002 /api/catalog/v1/products/P1/images
+9003 /api/catalog/v1/announcements/stream
+9004 /api/inventory/v1/stock
+9005 /api/orders/v1/requests
+9006 /api/documents/v1/files/F1
+PATHS
+}
 # --- every combination passes nginx -t
 render own local
 render own gridfs
@@ -107,6 +140,7 @@ render suite gridfs
 nginx >/tmp/nginx.log 2>&1   # its log is shown only when a check fails
 sleep 1
 
+own_service suite
 status 200 "suite: API call with a session" -H "$SENT" -b stub=active "$SHOP/api/orders/v1/requests?x=1"
 has "Authorization replaced by the session's token (SHOP, GET)" "auth=[Bearer stub.shop.GET]"
 has "request URI kept" "uri=[/api/orders/v1/requests?x=1]"
@@ -165,6 +199,13 @@ status 200 "App Link return page" "$SIA/app/signed-in?code=c&state=s"
 has "return page says what to do" "Go back to SIA Mobile"
 hdr "return page is HTML" "content-type: text/html"
 hdr "return page is not stored" "cache-control: no-store"
+
+status 302 "link to the sign-in service's profile page" -b stub=ended "$SHOP/go/account"
+hdr "profile link target" "location: https://signin.example/profile"
+status 302 "link to its administration pages" "$SIA/go/account-admin"
+hdr "administration link target" "location: https://signin.example/admin?view=people"
+status 302 "link to SHOP" "$SIA/go/shop"
+hdr "SHOP link target" "location: http://shop.example:8080"
 
 BC=/api/identity/v1/auth/backchannel-logout
 status 403 "back-channel logout: anyone" -X POST -d logout_token=x "$SHOP$BC"
@@ -231,11 +272,14 @@ render own local
 echo img > /srv/sia-data/public/products/a.webp
 nginx -s reload >>/tmp/nginx.log 2>&1
 sleep 2
+own_service own
 status 200 "own: API call" -H "$SENT" -b stub=ended "$SHOP/api/orders/v1/requests"
 has "own: the client's Authorization passes" "auth=[Bearer sent-by-the-client]"
 status 200 "own: password login route" -X POST "$SHOP/api/identity/v1/auth/login"
 status 404 "own: internal paths" "$SHOP/api/identity/v1/internal/token"
 status 200 "own: health is the gateway's own" "$SHOP/health"
+status 200 "own: /go/ is an ordinary page of the web app" "$SHOP/go/account"
+status 200 "own: health again" "$SHOP/health"
 has "own: static health answer" '"status":"ok"'
 status 200 "own: media from the volume" "$SHOP/media/products/a.webp"
 hdr "own: media content type" "content-type: image/webp"

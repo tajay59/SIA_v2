@@ -5,7 +5,7 @@
 | **Document status** | DRAFT |
 | **Document owner** | T. Edwards |
 | **Related documents** | [PRD](PRD.md) · [TRD](TRD.md) · [TAD](TAD.md) · [Manual](manual/index.html) · [Documentation Index](DOCUMENTATION_INDEX.md) |
-| **Last updated** | 2026-11-06 |
+| **Last updated** | 2026-12-23 |
 
 ---
 
@@ -34,7 +34,18 @@ Defines **where client data lives, how it is structured, who can access it, and 
 | Events in transit | Kafka | main host (3 brokers) | No: retention 7–30 days, and the source of truth is MongoDB |
 | Metrics | Prometheus | main host | No |
 
-**File layout on the volume:**
+**In the suite set-up** (production, built but **not deployed yet**; [TAD §3.1](TAD.md#31-two-set-ups)) the same data sits elsewhere:
+
+| Data | Store |
+|---|---|
+| Business data | The suite's shared replica set, in the platform's own `inventory` database |
+| Files | GridFS buckets in the same database (§5.15), so its backup covers them |
+| Sessions, sign-ins in progress | `sessions`, `signin_states`, `mobile_codes` (§5.13) |
+| Idempotency keys, leader locks | `idempotency_<service>`, `locks_<service>` (§5.14) |
+| Rate limits, caches, ids of events already handled | Redis, one per host. Losing it loses nothing that matters |
+| Events in transit | The shared broker, one copy |
+
+**File layout on the volume** (GridFS uses the same names inside its buckets):
 
 ```
 /srv/sia-data/
@@ -70,7 +81,23 @@ Only the owning service connects to its collections. Each service has **its own 
 | `orders` | order-svc | `svc_order` | find, insert, update | 39 | +1.5M/year (+ carts) |
 | `products` | — | — | **dropped** (empty legacy collection) | 0 | — |
 
+Collections that some settings add. They exist empty otherwise, or not at all:
+
+| Collection | Owner | MongoDB user | Rights | Used when |
+|---|---|---|---|---|
+| `sessions`, `signin_states`, `mobile_codes` ✚ | identity-svc | `svc_identity` | find, insert, update, remove | `AUTH_MODE=suite` |
+| `idempotency_inventory`, `idempotency_order` ✚ | the service named | `svc_inventory`, `svc_order` | find, insert, update, remove | `SHARED_STATE=mongo` |
+| `locks_identity`, `locks_catalog`, `locks_inventory`, `locks_order` ✚ | the service named | that service's user | find, insert, update, remove | `SHARED_STATE=mongo` |
+| `files_meta` ✚, bucket `files_protected` ✚ | document-svc | `svc_document` | find, insert, update, remove | `FILE_STORE=gridfs` |
+| buckets `files_incoming`, `files_public` ✚ | catalog-svc and media-worker | `svc_catalog`, `svc_media` | find, insert, update, remove | `FILE_STORE=gridfs` |
+| `stores_schema` ✚ | the schema step | written by `svc_schema`; every service may read it | — | `MONGO_SCHEMA=external` |
+
+The two image buckets are the one exception to "one collection, one owner": catalog-svc puts the upload in, media-worker turns it into the public images.
+
+**Schema rights.** With `MONGO_SCHEMA=self` each service creates its own collections, validators and indexes, so its role may do so. With `external` these rights are removed from the service roles and only `svc_schema` has them (TAD §6.5). The roles are defined in `deploy/mongo/roles.js`.
+
 Other users:
+- `svc_schema`: builds collections, validators, indexes and the view in the schema step (`external` only). Not used by a running service.
 - `svc_backup`: the built-in `backup` role, read only.
 - `svc_migrate`: `readWrite` on `inventory`, used only by the migration job and disabled afterwards.
 - `admin_ops`: cluster administration for people. Not used by any app.
@@ -126,7 +153,7 @@ OutboxEvent   { eventId R (ULID), type R, version R, occurredAt R, correlationId
 
 ### 5.1 `accounts` (identity-svc)
 
-Users of every role.
+Users of every role. **In suite mode this collection is a directory:** the sign-in service owns the accounts, and identity-svc writes an entry when a person signs in. What that changes is at the end of this section.
 
 | Field | Type | R | Legacy | Notes |
 |---|---|---|---|---|
@@ -177,9 +204,25 @@ Users of every role.
 - Status changes are conditional updates on the expected current `status`.
 - `REJECTED` and `EXPIRED` accounts are deleted after 90 days by a job. The `auditlog` entries remain, with personal data removed.
 
+**In suite mode** (`AUTH_MODE=suite`):
+
+| Field | Content |
+|---|---|
+| `id` | The account's id at the sign-in service (`sub` in its tokens). The other services store this id |
+| `email`, `firstname`, `lastname`, `role` | Rewritten at every sign-in. The full name is split at its last word. `role` is the highest role the person has in SHOP or SIA |
+| `organisationId` | The organisation's id at the sign-in service (`org_id`). Rewritten at every sign-in and refresh |
+| `status` | `ACTIVE` or `SUSPENDED`. Sign-ups that wait for a decision are not stored here |
+| `suite` | `roles` (per app), `emailVerified`, `checkedAt` (last comparison with the sign-in service), `goneAt` (it no longer knows the account) |
+| `addresses`, `defaults` | Kept here, as before |
+| `passwordHash`, `legacyPasswordHash`, `mfa`, `failedLogins` | Not used |
+| `country`, `department`, `phone` | Not stored. They are read from the sign-in service when a profile is shown, and can only be changed there |
+
+- A sign-in is refused when another entry already has the email address, or when the entry was erased.
+- An account that is gone at the sign-in service is suspended here at once and removed after 90 days, with the same clean-up as a rejected one.
+
 ### 5.2 `temp` (identity-svc)
 
-Short-lived verification and reset codes.
+Short-lived verification and reset codes. Own mode only: in suite mode the sign-in service sends its own.
 
 | Field | Type | R | Notes |
 |---|---|---|---|
@@ -228,6 +271,8 @@ Short-lived verification and reset codes.
 | `{ nameKey: 1 }` unique | Prevents duplicates (case-insensitive) |
 | `{ emailDomains: 1 }` | Suggesting a match at approval |
 | `{ aliases: 1 }` | Matching free-text names |
+
+**In suite mode** `id` is the organisation's id at the sign-in service. At the first sign-in of a member only the id is known, so the record is a placeholder: `nameKnown: false`, `country: "ZZ"`, `source: "suite"`. The real name is filled in when that member's profile is first read. If another record already has the name, this one gets it too, but keeps `nameKey: "suite:<id>"` so that the unique index holds. Creating and merging organisations happens at the sign-in service.
 
 ### 5.4 `auditlog` ✚ (identity-svc; can only be added to)
 
@@ -476,6 +521,62 @@ state in `images.<fileId>` = `{ status: PROCESSING | READY | FAILED, createdAt, 
 (catalog-consumer records the result); only a READY image can be used. Uploads older than 2 days that no stored
 announcement uses (including those of announcements that ran out) are dropped, files and all, at the next upload.
 
+### 5.13 `sessions`, `signin_states`, `mobile_codes` ✚ (identity-svc, suite mode)
+
+**`sessions`**: one document per signed-in browser or phone. The browser holds only a random handle.
+
+| Field | Type | R | Notes |
+|---|---|---|---|
+| `id` | string | R | Unique |
+| `handleHash` | string | R | SHA-256 of the handle. Unique. The handle itself is never stored |
+| `sub` | Id | R | → `accounts.id` |
+| `sid` | string | R | The session's id at the sign-in service. A sign-out there ends every document with this value |
+| `app` | `"shop"\|"sia"` | R | |
+| `kind` | `"web"\|"mobile"` | R | |
+| `tokens` | string | R | Access and refresh token, encrypted with `DATA_KEY` |
+| `accessExp` | Timestamp | R | When the access token expires; it is refreshed when less than a minute is left |
+| `roles`, `orgId` | string[], Id? | R, – | As in the current token |
+| `lease` | object? | | Held by the one process that is refreshing, for 20 s at most |
+| `version` | int | R | Raised by every refresh |
+| `createdAt`, `updatedAt` | Timestamp | R | |
+| `expiresAt` | Timestamp | R | 7 days less 5 minutes after the sign-in. Never moved. **TTL index** |
+
+**`signin_states`**: a sign-in that has started and not come back yet. `_id` (hash of `state`), `app`, `binderHash` (ties it to the browser that started), `nonceHash`, `verifier` (encrypted), `returnTo`, `mobile?`, `createdAt`, `expiresAt` (+10 min, **TTL index**). Read once, then removed.
+
+**`mobile_codes`**: the one-time code that hands a finished sign-in to SIA Mobile. `_id` (hash of the code), `challenge` (PKCE), `handleHash`, `createdAt`, `expiresAt` (+60 s, **TTL index**). Read once, then removed.
+
+Indexes of `sessions`: `{ id: 1 }` unique, `{ handleHash: 1 }` unique, `{ sid: 1 }`, `{ sub: 1 }`, TTL on `expiresAt`.
+
+### 5.14 `idempotency_<service>`, `locks_<service>`, `stores_schema` ✚
+
+| Collection | Fields | Notes |
+|---|---|---|
+| `idempotency_inventory`, `idempotency_order` | `_id` (key per caller), `data` (the saved answer), `expiresAt` | 24 h, TTL index. In Redis unless `SHARED_STATE=mongo` |
+| `locks_identity`, `locks_catalog`, `locks_inventory`, `locks_order` | `_id` (name of the lock), `token` (who holds it), `expiresAt` | Decides which process runs a timed job. In Redis unless `SHARED_STATE=mongo` |
+| `stores_schema` | `_id` (service), `fingerprint`, `parts`, `validation`, `appliedAt` | What the schema step last applied. A service compares it with its own code at start (TAD §6.5) |
+
+### 5.15 `files_meta` and the file buckets ✚ (`FILE_STORE=gridfs`)
+
+| Bucket (`.files` + `.chunks`) | Holds |
+|---|---|
+| `files_incoming` | Uploaded pictures waiting for media-worker |
+| `files_public` | Product and announcement pictures, served by catalog-svc |
+| `files_protected` | Quotes, agreements, invoices, uploads, labels, served by document-svc after its check. Infected uploads sit under the name `quarantine/…` |
+
+Inside a bucket a file has the same name as on the volume (§2).
+
+**`files_meta`** (document-svc): one record per protected file. On the volume this is the file `meta/<fileId>.json`.
+
+| Field | Notes |
+|---|---|
+| `id` | The file id. Unique |
+| `kind`, `name`, `mime`, `size`, `sha256` | What it is |
+| `generated` | `true` for our own PDFs, `false` for uploads |
+| `requestId`, `uploadedBy`, `uploadedAt` | Where it belongs and who brought it; `uploadedAt` is an ISO text |
+| `deleted`, `replaced`, `voided` | Why it is no longer offered |
+
+A file without a record is never served.
+
 ### 5.10 `orders` (order-svc): carts and requests
 
 One collection, two kinds of document, told apart by `status`. Carts have `status: "CART"`.
@@ -621,7 +722,7 @@ One collection, two kinds of document, told apart by `status`. Carts have `statu
 | `storage` | `site` / `location` / `shelf` | `misc` (`kind` site/location/shelf) | N:1 | inventory-svc via catalog API |
 | `history` | `id` | `storage.barcode` | N:1 | inventory-svc |
 | `history`, `storage` | `user`, `stowby`, `pickedby`, `assignedTo` | `accounts.id` | N:1 | not enforced (historical record) |
-| `orders.files` | `id` | file on the volume | 1:1 | document-svc |
+| `orders.files` | `id` | file on the volume, or `files_meta.id` | 1:1 | document-svc |
 | `auditlog` | `entity.id` | any | N:1 | not enforced |
 
 There are **no foreign keys and no joins across services**. A reference that turns out to be dangling (e.g. a deleted product) is shown using the copy saved on the request.
@@ -653,6 +754,9 @@ db.runCommand({ collMod: "orders", validator: { $jsonSchema: {
 | Data | Retention | Mechanism |
 |---|---|---|
 | `temp` codes | 15 min | TTL index |
+| `sessions` | 7 days less 5 min from the sign-in, or until the person signs out | TTL index (suite mode) |
+| `signin_states`, `mobile_codes` | 10 min, 60 s; removed when used | TTL index (suite mode) |
+| Accounts gone at the sign-in service | Suspended at once, deleted after 90 days | identity job (suite mode) |
 | `announcements` | Until the admin's end time (≤ 90 days), or End now | TTL index on `expiresAt`; the audit log keeps who posted what |
 | Unverified accounts | 24 h → `EXPIRED` | identity job |
 | `REJECTED` / `EXPIRED` accounts | Deleted after 90 days | identity job; audit entries have personal data removed |
@@ -666,7 +770,9 @@ db.runCommand({ collMod: "orders", validator: { $jsonSchema: {
 
 **Right of access:** `GET /me/export` (self) and `GET /admin/accounts/{id}/export` (admin) return a JSON bundle per service (`sections.identity` now; order-svc adds requests, quotes and files in P5). The self-service copy names staff by role only. Every export is audited (`privacy.exported`).
 
-**Right to erasure:** the person asks (`POST /me/erasure-request`, password required; admins are emailed), an admin erases (`POST /admin/accounts/{id}/erase`, reason + If-Match; not oneself, not the last admin). Erasure is the same strip as the 90-day purge: name, contact details, addresses, password and MFA removed, sessions revoked, the person's audit entries lose name and IP, `user.deleted` published, then the document is removed. Consumers replace personal data in requests with `"[deleted]"` and keep the financial fields. order-svc: `customerSnapshot`, `customerName`, `notes`, `shipTo` (all but `country`), the contact fields of `billTo` (address kept), `acceptance.ip` removed, the person's name in every Actor (history, quotes, decisions) where they acted as staff; requests that can still be cancelled are cancelled (auto, "Account deleted"; PURCHASING/PICKING/SHIPPED are left for staff to finish); the cart is deleted. The audit trail stays.
+**In suite mode** the export says that the sign-in service holds more (`heldElsewhere.signInService`), and erasing an account here does not delete it there. That is a separate step at the sign-in service.
+
+**Right to erasure:** the person asks (`POST /me/erasure-request`, password required, or in suite mode the account's email typed as confirmation; admins are emailed), an admin erases (`POST /admin/accounts/{id}/erase`, reason + If-Match; not oneself, not the last admin). Erasure is the same strip as the 90-day purge: name, contact details, addresses, password and MFA removed, sessions revoked, the person's audit entries lose name and IP, `user.deleted` published, then the document is removed. Consumers replace personal data in requests with `"[deleted]"` and keep the financial fields. order-svc: `customerSnapshot`, `customerName`, `notes`, `shipTo` (all but `country`), the contact fields of `billTo` (address kept), `acceptance.ip` removed, the person's name in every Actor (history, quotes, decisions) where they acted as staff; requests that can still be cancelled are cancelled (auto, "Account deleted"; PURCHASING/PICKING/SHIPPED are left for staff to finish); the cart is deleted. The audit trail stays.
 
 ## 9. Migration mapping (summary)
 
@@ -674,7 +780,8 @@ Full plan in the Data Migration Plan (planned).
 
 | Legacy | v2 |
 |---|---|
-| `accounts.password` | `legacyPasswordHash` → Argon2id `passwordHash` at next login |
+| `accounts.password` | `legacyPasswordHash` → Argon2id `passwordHash` at next login. Not migrated in suite mode: people set a new password (MIGRATION_PLAN §4.1) |
+| `accounts.id` and every reference to it | Kept. In suite mode replaced by the id at the sign-in service, using a map (MIGRATION_PLAN §4.1) |
 | `accounts.emailconfirmed: true` | `verifiedAt` (= `registered` date) |
 | `accounts.*` (65 existing: 56 user, 6 staff, 3 admin) | `status: ACTIVE`; customers without an organisation are linked by an admin during migration review |
 | `accounts.cart[]` | `orders` document with `status: CART`, `lines[]` (product copies discarded, ids and quantities kept) |

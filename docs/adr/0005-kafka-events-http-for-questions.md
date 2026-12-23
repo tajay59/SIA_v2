@@ -1,6 +1,6 @@
 # ADR-0005: Kafka for events between services; HTTP only for immediate questions
 
-- Status: Accepted (2026-11-06)
+- Status: Accepted (2026-11-06); amended by ADR-0018: production uses one shared broker instead of three
 - Related: TAD §5.2–§5.3, `docs/api/events.asyncapi.yaml`, ADR-0006
 
 ## Context

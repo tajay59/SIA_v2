@@ -2,6 +2,8 @@
 
 For: the person restoring service after a failure. Targets (TRD TR-REC-1): **RPO ≤ 24 h, RTO ≤ 4 h** after total loss of the main host. Background: INFRASTRUCTURE §7, §12.
 
+This plan covers the stand-alone stack. In the suite set-up (not deployed yet) the shared database holds data **and** files and is backed up by the suite; the two hosts hold nothing that needs a backup except their settings and secret files. Failures: INFRASTRUCTURE §15.6.
+
 ## What is backed up
 
 | Data | How | Where | Kept |

@@ -313,6 +313,7 @@ endpoints:
     - admin
     ownership: public
     note: es256
+    mode: own
   GET /api/identity/v1/admin/accounts:
     roles:
     - staff
@@ -324,6 +325,7 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+    mode: own
   GET /api/identity/v1/admin/accounts/{accountId}:
     roles:
     - staff
@@ -335,11 +337,13 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+    mode: own
   POST /api/identity/v1/admin/accounts/{accountId}/deny:
     roles:
     - admin
     ownership: admin
     note: admin; reason required
+    mode: own
   POST /api/identity/v1/admin/accounts/{accountId}/erase:
     roles:
     - admin
@@ -355,65 +359,48 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+    mode: own
   POST /api/identity/v1/admin/accounts/{accountId}/reactivate:
     roles:
     - admin
     ownership: admin
     note: admin
+    mode: own
   PUT /api/identity/v1/admin/accounts/{accountId}/role:
     roles:
     - admin
     ownership: admin
     note: admin; cannot demote the last admin
+    mode: own
   POST /api/identity/v1/admin/accounts/{accountId}/suspend:
     roles:
     - admin
     ownership: admin
     note: admin
+    mode: own
   GET /api/identity/v1/admin/registrations:
     roles:
     - admin
     ownership: admin
     note: AUTH_MODE=suite only; admin
+    mode: suite
   POST /api/identity/v1/admin/registrations/{registrationId}/approve:
     roles:
     - admin
     ownership: admin
     note: AUTH_MODE=suite only; admin; the approver is the token's sub, never the body's
+    mode: suite
   POST /api/identity/v1/admin/registrations/{registrationId}/reject:
     roles:
     - admin
     ownership: admin
     note: AUTH_MODE=suite only; admin; reason required
+    mode: suite
   GET /api/identity/v1/audit:
     roles:
     - admin
     ownership: admin
     note: admin
-  GET /api/identity/v1/auth/callback:
-    roles:
-    - anonymous
-    - user
-    - staff
-    - admin
-    ownership: public
-    note: AUTH_MODE=suite only; browser redirect back from the suite's sign-in service (state bound to the browser, code + PKCE)
-  GET /api/identity/v1/auth/login:
-    roles:
-    - anonymous
-    - user
-    - staff
-    - admin
-    ownership: public
-    note: AUTH_MODE=suite only; redirects the browser to the suite's sign-in service
-  GET /api/identity/v1/auth/mobile/start:
-    roles:
-    - anonymous
-    - user
-    - staff
-    - admin
-    ownership: public
-    note: AUTH_MODE=suite only; SIA Mobile's sign-in starts in the browser (PKCE challenge of the app); returns to a configured link
   POST /api/identity/v1/auth/backchannel-logout:
     roles:
     - anonymous
@@ -422,6 +409,25 @@ endpoints:
     - admin
     ownership: public
     note: AUTH_MODE=suite only; the credential is the logout token signed by the suite's sign-in service; the gateway admits it only from that service's addresses
+    mode: suite
+  GET /api/identity/v1/auth/callback:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; browser redirect back from the suite's sign-in service (state bound to the browser, code + PKCE)
+    mode: suite
+  GET /api/identity/v1/auth/login:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; redirects the browser to the suite's sign-in service
+    mode: suite
   POST /api/identity/v1/auth/login:
     roles:
     - anonymous
@@ -429,19 +435,24 @@ endpoints:
     - staff
     - admin
     ownership: public
+    mode: own
   POST /api/identity/v1/auth/logout:
     roles: *id002
     ownership: self
+    suite_auth: session-cookie
+    note: 'AUTH_MODE=suite: works from the session cookie, Origin and CSRF token checked; own mode: the token'
   POST /api/identity/v1/auth/mfa/confirm:
     roles:
     - admin
     ownership: self
     note: MFA is required for admins (TR-AUTH-9)
+    mode: own
   POST /api/identity/v1/auth/mfa/setup:
     roles:
     - admin
     ownership: admin
     note: admin
+    mode: own
   POST /api/identity/v1/auth/mobile/exchange:
     roles:
     - anonymous
@@ -450,6 +461,7 @@ endpoints:
     - admin
     ownership: public
     note: AUTH_MODE=suite only; the credential is the one-time code with its PKCE verifier
+    mode: suite
   POST /api/identity/v1/auth/mobile/sign-out:
     roles:
     - anonymous
@@ -458,6 +470,16 @@ endpoints:
     - admin
     ownership: public
     note: AUTH_MODE=suite only; the credential is the session handle in the body; ends only that session
+    mode: suite
+  GET /api/identity/v1/auth/mobile/start:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; SIA Mobile's sign-in starts in the browser (PKCE challenge of the app); returns to a configured link
+    mode: suite
   POST /api/identity/v1/auth/password/forgot:
     roles:
     - anonymous
@@ -466,6 +488,7 @@ endpoints:
     - admin
     ownership: public
     note: always 202
+    mode: own
   POST /api/identity/v1/auth/password/reset:
     roles:
     - anonymous
@@ -473,6 +496,7 @@ endpoints:
     - staff
     - admin
     ownership: public
+    mode: own
   POST /api/identity/v1/auth/refresh:
     roles:
     - anonymous
@@ -481,6 +505,7 @@ endpoints:
     - admin
     ownership: public
     note: rotation
+    mode: own
   POST /api/identity/v1/auth/register:
     roles:
     - anonymous
@@ -488,6 +513,7 @@ endpoints:
     - staff
     - admin
     ownership: public
+    mode: own
   POST /api/identity/v1/auth/verify:
     roles:
     - anonymous
@@ -495,6 +521,7 @@ endpoints:
     - staff
     - admin
     ownership: public
+    mode: own
   POST /api/identity/v1/auth/verify/resend:
     roles:
     - anonymous
@@ -503,6 +530,7 @@ endpoints:
     - admin
     ownership: public
     note: max 3 per hour
+    mode: own
   GET /api/identity/v1/health/live:
     roles:
     - anonymous
@@ -527,6 +555,7 @@ endpoints:
     - service
     ownership: service
     note: service token with scope codes:claim (notification-svc); AUTH_MODE=own only
+    mode: own
   GET /api/identity/v1/internal/session:
     roles:
     - anonymous
@@ -535,6 +564,7 @@ endpoints:
     - admin
     ownership: public
     note: AUTH_MODE=suite only; the gateway's auth_request (its /_session), session cookie in and access token out; internal network only, not routed by nginx; no service token (the gateway has none)
+    mode: suite
   POST /api/identity/v1/internal/token:
     roles:
     - anonymous
@@ -543,6 +573,7 @@ endpoints:
     - admin
     ownership: public
     note: OAuth client credentials (client id + secret, not a bearer token); internal network only, not routed by nginx; AUTH_MODE=own only
+    mode: own
   GET /api/identity/v1/me:
     roles:
     - user
@@ -562,6 +593,7 @@ endpoints:
     - admin
     ownership: self
     note: sends a code to the new address; applied after /auth/verify with kind change_email
+    mode: own
   POST /api/identity/v1/me/erasure-request:
     roles:
     - user
@@ -583,6 +615,7 @@ endpoints:
     - admin
     ownership: self
     note: revokes other sessions
+    mode: own
   GET /api/identity/v1/organisations:
     roles:
     - staff
@@ -594,6 +627,7 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+    mode: own
   GET /api/identity/v1/organisations/{organisationId}:
     roles:
     - user
@@ -611,6 +645,7 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+    mode: own
   POST /api/inventory/v1/assign:
     roles:
     - staff

@@ -500,13 +500,13 @@ sequence("17-protected-download", "Protected file download (X-Accel-Redirect)", 
 ], col=240)
 
 # =================================================================== 18 auth / tokens
-sequence("18-auth-tokens", "Login, token refresh and revocation", [
+sequence("18-auth-tokens", "Own mode: login, token refresh and revocation", [
     ("c", "Client", "client"), ("id", "identity-svc", "service"), ("r", "Redis", "data"), ("s", "Any service", "service")], [
     ("c", "id", "POST /auth/login (email, password)"),
     ("id", "id", "status ACTIVE? Argon2id verify · lockout after 5 fails"),
     ("id", "c", "(access 15 min + refresh 7 d; cookies or Bearer)"),
     ("c", "s", "request with access token"),
-    ("s", "s", "verify EdDSA signature with cached JWKS"),
+    ("s", "s", "verify ES256 signature with cached JWKS"),
     ("s", "r", "jti revoked?"),
     ("c", "id", "POST /auth/refresh"),
     ("id", "c", "(new access + NEW refresh; old refresh invalid)"),
@@ -877,6 +877,53 @@ for lbl, w in ms:
     d.node(lbl, X0 + w * WK - WK / 2 - 22, ym + 26, 44, 18, "text;html=1;align=center;fontSize=10;")
 d.node("Milestones: MS1 legacy secured · MS2 platform ready · MS3 accounts · MS4 catalogue+inventory · MS5 request lifecycle · "
        "MS6 feature complete · MS7 go decision · MS8 live (MS9 legacy retired at +30 d)", 20, ym + 56, 1300, 30, NOTE)
+d.save()
+
+# =================================================================== 32 sign-in and session check (suite mode)
+sequence("32-suite-sign-in", "Suite mode: sign-in and session check", [
+    ("b", "Browser", "client"), ("g", "Gateway", "edge"), ("id", "identity-svc", "service"),
+    ("a", "Sign-in service", "external"), ("s", "Any service", "service")], [
+    ("alt", "Signing in"),
+    ("b", "id", "GET /auth/login?app=shop|sia (through the gateway)"),
+    ("id", "b", "(redirect with state, nonce and PKCE challenge)"),
+    ("b", "a", "sign in: password, second factor"),
+    ("a", "b", "(redirect to /auth/callback with a code)"),
+    ("b", "id", "GET /auth/callback"),
+    ("id", "a", "exchange the code for tokens"),
+    ("id", "id", "store the tokens encrypted, keep a hash of the handle"),
+    ("id", "b", "(cookie with the session handle, back to the page)"),
+    ("alt", "Every API call"),
+    ("b", "g", "request + handle"),
+    ("g", "id", "GET /internal/session"),
+    ("id", "a", "less than 1 min left: refresh"),
+    ("id", "g", "(access token, or 401 / 403 / 503)"),
+    ("g", "s", "request + access token (never the cookie)"),
+    ("s", "s", "verify ES256 signature with cached JWKS"),
+    ("s", "b", "(answer)"),
+], col=240)
+
+# =================================================================== 33 deployment (suite set-up)
+d = Diagram("33-suite-deployment", "Suite set-up: two hosts and the shared services (not deployed yet)")
+lb = d.node("<b>Load balancer</b><br>ends TLS", 420, 60, 200, 50, box("edge"))
+d.node("Host 1", 20, 150, 480, 330, GROUP)
+d.node("Host 2", 540, 150, 480, 330, GROUP)
+g1 = d.node("<b>gateway</b><br>:8101 SHOP · :8103 SIA", 160, 185, 200, 50, box("edge"))
+g2 = d.node("<b>gateway</b><br>:8101 SHOP · :8103 SIA", 680, 185, 200, 50, box("edge"))
+s1 = d.node("identity · catalog · catalog-push<br>inventory · order · document", 40, 265, 260, 60)
+s2 = d.node("identity · catalog · catalog-push<br>inventory · order · document", 560, 265, 260, 60)
+d.node("Redis<br>caches, rate limits", 340, 260, 140, 70, cyl())
+d.node("Redis<br>caches, rate limits", 860, 260, 140, 70, cyl())
+w1 = d.node("<b>background processes</b> (this host only)<br>relays · consumers · jobs · notification<br>media-worker · ClamAV", 40, 370, 440, 80, box("worker"))
+d.node("document-svc on host 2 uses the ClamAV of host 1.<br>While host 1 is down, uploads are refused and events, "
+       "emails, PDFs and images wait.", 560, 375, 440, 70, NOTE)
+d.node("Shared services of the suite", 20, 520, 1000, 120, GROUP)
+db = d.node("<b>Database</b><br>data, files, sessions", 60, 550, 190, 74, cyl())
+br = d.node("<b>Broker</b><br>events", 310, 555, 170, 60, box("platform"))
+ml = d.node("<b>Mail service</b><br>renders and sends", 550, 555, 180, 60, box("external"))
+au = d.node("<b>Sign-in service</b><br>accounts, tokens", 790, 555, 190, 60, box("external"))
+for a_, b_ in [(lb, g1), (lb, g2), (g1, s1), (g2, s2)]:
+    d.edge(a_, b_)
+d.edge(br, ml, "mail events")
 d.save()
 
 print("generated", len(list(OUT.glob("*.drawio"))), "diagrams")
