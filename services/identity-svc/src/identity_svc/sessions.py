@@ -64,6 +64,8 @@ RETURN_TO_MAX = 512
 # with less left it waits for the new one.
 WAIT_BELOW_SECONDS = 10.0
 POLL_SECONDS = 0.1
+# A waiter gives the holder its whole lease and this much more, then answers 503.
+WAIT_MARGIN_SECONDS = 5.0
 ROLE_RANK = {"user": 1, "staff": 2, "admin": 3}
 UNKNOWN_COUNTRY = "ZZ"  # ISO 3166 user-assigned code: not known yet
 
@@ -428,6 +430,9 @@ class Directory:
                 except DuplicateKeyError:
                     continue  # another sign-in of the same person got there first: update instead
                 return doc
+            if acc.get("deletedAt"):
+                # Erased here on the person's request (or purged): signing in must not fill the entry again.
+                raise SignInError("no_access", "this account was erased")
             suite = acc.get("suite") or {}
             app_roles = {**(suite.get("roles") or {}), principal.audience: list(principal.roles)}
             want: dict[str, Any] = {
@@ -659,7 +664,7 @@ class SessionService:
         Raises `SessionEnded` (answer 401) or `ProblemError` 503 when the token has expired and the sign-in
         service cannot be reached or another process's refresh did not finish in time.
         """
-        deadline = time.monotonic() + self.s.session_lease_seconds + 5
+        deadline = time.monotonic() + self.s.session_lease_seconds + WAIT_MARGIN_SECONDS
         while True:
             doc = await self.find(handle, app, kind=kind)
             now = self.now()
