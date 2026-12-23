@@ -177,6 +177,9 @@ def test_import_file(tmp_path: Path) -> None:
     }
     assert users["U1"]["email"] == "one@example.org"
     assert users["U1"]["status"] == "active"
+    # Country, department and phone are handed over here, and only here (the sign-in service keeps them).
+    assert users["U1"]["profile"] == {"country": "BB", "department": None, "phone": None}
+    assert all(set(u["profile"]) == set(suite_accounts.PROFILE_FIELDS) for u in users.values())
     assert (users["U1"]["given_name"], users["U1"]["family_name"]) == ("Test", "Person U1")
     assert users["U1"]["org"] == users["U2"]["org"]  # assigned to the same organisation by name
     assert users["U1"]["org"]["kind"] == "client"
@@ -276,6 +279,7 @@ def test_every_account_and_organisation_id_is_the_maps(tmp_path: Path) -> None:
     assert set(accounts) == set(subs.values())
     for a in accounts.values():
         assert not {"passwordHash", "legacyPasswordHash", "failedLogins"} & set(a)
+        assert not set(suite_accounts.PROFILE_FIELDS) & set(a)
         assert a["organisationId"] in orgs.values()
         assert a["mfa"] == {"enabled": False}
         assert a["status"] == "ACTIVE"

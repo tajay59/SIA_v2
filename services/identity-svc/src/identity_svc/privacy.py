@@ -15,6 +15,7 @@ from cimh_common.errors import ProblemError
 from cimh_common.outbox import new_event
 
 from .store import Store
+from .suite_profile import PROFILE_FIELDS
 
 DELETED = "[deleted]"
 AUDIT_EXPORT_LIMIT = 1000
@@ -30,6 +31,7 @@ def held_elsewhere() -> dict[str, Any]:
             "holds": [
                 "the account itself: name, email address, roles and organisation "
                 "(this export shows the copy taken at the last sign-in)",
+                "contact details: country, department and phone number",
                 "password and two-step verification settings",
                 "sign-in history: sign-ins, failed attempts, lockouts and role changes",
             ],
@@ -85,6 +87,9 @@ async def strip_account(
     filt: dict[str, Any] = {**(only_if or {}), "id": aid, "status": acc["status"], "deletedAt": {"$exists": False}}
     if version is not None:
         filt["version"] = version
+    # An entry written by a sign-in through the suite has none of these; one that does (an old import) loses
+    # them. Told from the entry, not from AUTH_MODE: the retention job runs this too.
+    suite_entry = "suite" in acc
     res = await store.accounts.update_one(
         filt,
         {
@@ -94,8 +99,7 @@ async def strip_account(
                 "email": deleted_email(aid),
                 "firstname": DELETED,
                 "lastname": DELETED,
-                "phone": None,
-                "department": None,
+                **({} if suite_entry else {"phone": None, "department": None}),
                 "organisationText": None,
                 "addresses": [],
                 "image": None,
@@ -111,6 +115,7 @@ async def strip_account(
                 "lockedUntil": "",
                 "erasureRequestedAt": "",
                 "defaults": "",
+                **(dict.fromkeys(PROFILE_FIELDS, "") if suite_entry else {}),
             },
             "$inc": {"version": 1},
             "$push": {"outbox": evt.model_dump(mode="python")},

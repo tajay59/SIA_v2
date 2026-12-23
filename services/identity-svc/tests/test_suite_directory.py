@@ -83,7 +83,7 @@ def test_a_later_sign_in_brings_name_email_org_and_role_up_to_date(suite: SuiteC
     ada = suite.provider.add(person(roles={"sia": ["storekeeper"]}))
     suite.sign_in("sia")
     # What this application keeps itself.
-    own = {"department": "Hydrology", "addresses": [{"line1": "1 Husbands"}], "defaults": {"site": "A"}}
+    own = {"image": "file-1", "addresses": [{"line1": "1 Husbands"}], "defaults": {"site": "A"}}
     suite.run(suite.db["accounts"].update_one({"id": SUB}, {"$set": own}))
     ada.name, ada.email, ada.org_id, ada.roles = "Ada Lovelace", "ada.l@example.org", "org-2", {"sia": ["sia_admin"]}
     suite.sign_in("sia")

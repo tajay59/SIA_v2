@@ -3,6 +3,9 @@
  * personal details (If-Match), addresses (max 10), change email (code to the new address), change password
  * (other sessions are signed out), data export, erasure request, log out. Submit handlers never rely on disabled
  * buttons: each form is checked on a press (`checkForm`).
+ *
+ * Suite mode: the sign-in service keeps the name, phone, department and country. They are shown read only (with a
+ * link to its account page) and never sent; `profileUnread` says that the last three could not be read.
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -15,6 +18,7 @@ import { useSession } from './session'
 import type { ShippingAddress } from './types'
 
 export const MAX_ADDRESSES = 10
+export const PROFILE_UNREAD_TEXT = 'Your phone, department and country could not be read from the CIMH sign-in service. Try again later.'
 
 export function useProfile(afterLogout: string) {
   const session = useSession()
@@ -42,7 +46,7 @@ export function useProfile(afterLogout: string) {
   /** True when the details form differs from the saved account. */
   const detailsDirty = computed(() => {
     const a = account.value
-    if (!a) return false
+    if (!a || suiteMode()) return false
     return (
       details.firstname !== a.firstname ||
       details.lastname !== a.lastname ||
@@ -51,6 +55,9 @@ export function useProfile(afterLogout: string) {
       details.country !== (a.country ?? '')
     )
   })
+
+  /** Suite mode: phone, department and country are unknown (empty here does not mean "not given"). */
+  const profileUnread = computed(() => suiteMode() && account.value?.profileUnavailable === true)
 
   async function patch(body: Record<string, unknown>, okText: string): Promise<boolean> {
     const a = account.value
@@ -74,12 +81,12 @@ export function useProfile(afterLogout: string) {
   }
 
   async function saveDetails(): Promise<boolean> {
+    if (suiteMode()) return false // nothing here is this application's to change (the API refuses it)
     if (saving.value || !(await checkForm(detailsForm.value))) return false
-    // Suite mode: the name is the sign-in service's (written here at every sign-in), so it is not sent.
-    const names = suiteMode() ? {} : { firstname: details.firstname.trim(), lastname: details.lastname.trim() }
     return patch(
       {
-        ...names,
+        firstname: details.firstname.trim(),
+        lastname: details.lastname.trim(),
         phone: details.phone.trim() || null,
         department: details.department.trim() || null,
         country: details.country || null,
@@ -246,6 +253,7 @@ export function useProfile(afterLogout: string) {
     details,
     detailsForm,
     detailsDirty,
+    profileUnread,
     saving,
     errors,
     fill,

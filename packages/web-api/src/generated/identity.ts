@@ -704,7 +704,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Current account */
+        /**
+         * Current account
+         * @description `AUTH_MODE=suite`: `country`, `department` and `phone` are read from the sign-in service, which keeps
+         *     them (a change there shows here within about a minute). When they cannot be read the answer is still
+         *     200, with the three null and `profileUnavailable: true`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -732,7 +737,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update own profile */
+        /**
+         * Update own profile
+         * @description `AUTH_MODE=suite`: `firstname`, `lastname`, `country`, `department` and `phone` are changed in the
+         *     sign-in service. Sending one of them here, null included, is 422 `VALIDATION_FAILED` with
+         *     `errors[].field` = its name, and nothing is changed. An address's own `country` is not affected.
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -883,7 +893,7 @@ export interface paths {
          *     `sections` (order-svc: requests, quotes and files, P5). Audited as `privacy.exported`.
          *
          *     `AUTH_MODE=suite`: the bundle is this application's data only. The account view leaves out the sign-in
-         *     state (`mfaEnabled`, `verifiedAt`); name, email, role and organisation are the copy taken at the last
+         *     state (`mfaEnabled`, `verifiedAt`) and the contact details (`country`, `department`, `phone`); name, email, role and organisation are the copy taken at the last
          *     sign-in; `heldElsewhere.signInService` lists what the sign-in service holds instead.
          */
         get: {
@@ -1152,7 +1162,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get an account (staff, admin) */
+        /**
+         * Get an account (staff, admin)
+         * @description `AUTH_MODE=suite`: `country`, `department` and `phone` as in `GET /me`, `profileUnavailable` included.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -2241,6 +2254,8 @@ export interface components {
             phone?: string | null;
             department?: string | null;
             country?: string | null;
+            /** @description `AUTH_MODE=suite` only. True: `phone`, `department` and `country` could not be read from the sign-in service (null = unknown). False: null = never given */
+            profileUnavailable?: boolean;
             addresses?: components["schemas"]["ShippingAddress"][];
             image?: string | null;
             defaults?: {

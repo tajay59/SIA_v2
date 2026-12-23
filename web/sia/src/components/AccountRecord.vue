@@ -241,9 +241,14 @@ const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse
               {{ account.organisationName ?? (account.isCimh ? 'CIMH' : 'Not linked') }}
               <span v-if="account.organisationText" class="muted"> · given as “{{ account.organisationText }}”</span>
             </dd>
-            <dt>Department</dt><dd>{{ account.department || '—' }}</dd>
-            <dt>Country</dt><dd>{{ countryName(account.country) || '—' }}</dd>
-            <dt>Phone</dt><dd class="console-mono">{{ account.phone || '—' }}</dd>
+            <template v-if="suite && account.profileUnavailable">
+              <dt>Contact</dt><dd>Department, country and phone could not be read from the sign-in service. Try again later.</dd>
+            </template>
+            <template v-else>
+              <dt>Department</dt><dd>{{ account.department || '—' }}</dd>
+              <dt>Country</dt><dd>{{ countryName(account.country) || '—' }}</dd>
+              <dt>Phone</dt><dd class="console-mono">{{ account.phone || '—' }}</dd>
+            </template>
             <dt>Can request items</dt><dd>{{ account.isCimh ? 'No (CIMH account)' : 'Yes' }}</dd>
           </dl>
         </section>

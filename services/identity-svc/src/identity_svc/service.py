@@ -25,6 +25,7 @@ from . import privacy
 from . import security as sec
 from .config import Settings
 from .store import Store, now
+from .suite_profile import NOT_READ, PROFILE_FIELDS, UNAVAILABLE
 from .tokens import IssuedTokens, TokenError, TokenService
 
 log = logging.getLogger(__name__)
@@ -101,6 +102,10 @@ def account_view(acc: dict[str, Any], *, staff_view: bool, org_name: str | None 
         verifiedAt=iso(acc.get("verifiedAt")),
         approvedAt=iso(acc.get("approvedAt")),
     )
+    if auth_mode() == "suite":
+        # Not this application's to state: whatever an entry may still hold is not shown. The routes that show
+        # them read them from the sign-in service (`suite_profile.py`).
+        out.update(NOT_READ)
     if staff_view:
         out["statusHistory"] = [{**h, "at": iso(h.get("at"))} for h in acc.get("statusHistory", [])]
     return out
@@ -660,8 +665,9 @@ class IdentityService:
         view = account_view(acc, staff_view=True, org_name=await self._org_name(acc.get("organisationId")))
         suite = auth_mode() == "suite"
         if suite:
-            # The entry is a directory entry: sign-in state is not this application's to report.
-            for field in privacy.SIGN_IN_FIELDS:
+            # The entry is a directory entry: sign-in state and contact details are not this application's to
+            # report (`heldElsewhere` says who holds them).
+            for field in (*privacy.SIGN_IN_FIELDS, *PROFILE_FIELDS, UNAVAILABLE):
                 view.pop(field, None)
         out: dict[str, Any] = {
             "generatedAt": iso(now()),

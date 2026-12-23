@@ -22,6 +22,7 @@ from .session_api import router as session_router
 from .sessions import Provider, SessionService, SuiteSessionRevoker
 from .store import Store
 from .suite_api import SuiteApi, suite_api_from
+from .suite_profile import SuiteProfiles
 from .tokens import KeyRing, TokenService
 
 BASE = "/api/identity/v1"
@@ -119,6 +120,7 @@ def build_app(
     app.state.identity.on_event = app.state.metrics.security_event
     app.state.sessions = session_service
     app.state.suite_api = suite_api if suite else None
+    app.state.suite_profiles = SuiteProfiles(suite_api, db["organisations"]) if suite else None
     if session_service is not None:
         session_service.on_event = app.state.metrics.security_event
     app.include_router(router, prefix=BASE)
