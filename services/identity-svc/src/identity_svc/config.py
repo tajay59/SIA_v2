@@ -115,6 +115,12 @@ class Settings:
     session_refresh_before: int = 60  # refresh when the access token has less than this left
     session_lease_seconds: int = 20  # how long one process may hold a session's refresh
     signin_state_ttl: int = 10 * 60
+    # The sign-in service's internal API (`suite_api.py`), called with this service's own client
+    suite_api_urls: tuple[str, ...] = ()  # server-to-server base URLs, tried in order
+    suite_api_audience: str = "auth"  # the `aud` that API asks of a service token
+    service_token_urls: tuple[str, ...] = ()
+    service_client_id: str = "stores-identity"
+    service_client_secret: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -141,8 +147,14 @@ class Settings:
                 oidc_token_urls=_list(env("OIDC_TOKEN_URL")),
                 oidc_jwks_urls=_list(env("JWKS_URL")),
                 session_ttl=int(env("SESSION_TTL_SECONDS") or cls.session_ttl),
+                suite_api_urls=_list(env("SUITE_API_URL")),
+                suite_api_audience=(env("SUITE_API_AUDIENCE") or cls.suite_api_audience).strip(),
+                service_token_urls=_list(env("SERVICE_TOKEN_URL")),
+                service_client_id=(env("SERVICE_CLIENT_ID") or cls.service_client_id).strip(),
+                service_client_secret=_read_secret("SERVICE_SECRET"),
             )
             settings.require_suite()
+            settings.require_suite_api()
             return settings
         settings.require_keys(allow_ephemeral=env("ALLOW_EPHEMERAL_KEYS", "false").lower() == "true")
         return settings
@@ -158,6 +170,18 @@ class Settings:
             raise RuntimeError(f"no OIDC client configured for: {', '.join(missing)}")
         if self.session_lease_seconds <= self.oidc_timeout * max(1, len(self.oidc_token_urls)) + 2:
             raise RuntimeError("session_lease_seconds must be longer than every token URL's timeout together")
+
+    def require_suite_api(self) -> None:
+        """A deployment without these would sign people in and then fail on approvals and profiles, one
+        screen at a time: refuse at start instead."""
+        values = (
+            ("SUITE_API_URL", self.suite_api_urls),
+            ("SERVICE_TOKEN_URL", self.service_token_urls),
+            ("SERVICE_SECRET", self.service_client_secret),
+        )
+        missing = [name for name, value in values if not value]
+        if missing:
+            raise RuntimeError(f"{', '.join(missing)} not configured (AUTH_MODE=suite needs them)")
 
     def require_keys(self, *, allow_ephemeral: bool) -> None:
         """Without a configured JWT key and data key, every worker process would invent its own: tokens

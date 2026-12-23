@@ -21,6 +21,7 @@ from .service import IdentityService
 from .session_api import router as session_router
 from .sessions import Provider, SessionService, SuiteSessionRevoker
 from .store import Store
+from .suite_api import SuiteApi, suite_api_from
 from .tokens import KeyRing, TokenService
 
 BASE = "/api/identity/v1"
@@ -34,6 +35,7 @@ def build_app(
     breach_check: sec.BreachCheck | None = None,
     configure_logs: bool = True,
     provider_transport: Any = None,
+    suite_api: SuiteApi | None = None,
 ) -> FastAPI:
     s = settings or Settings.from_env()
     # `own`: the password login, the key ring and the JWKS below are the stand-in for the suite's sign-in
@@ -61,6 +63,7 @@ def build_app(
         verifier = TokenVerifier(provider.jwks, issuer=s.issuer)
         session_service = SessionService(s, db, envelope, provider)
         tokens = SuiteSessionRevoker(session_service)
+        suite_api = suite_api or suite_api_from(s, transport=provider_transport)
     else:
         if redis is None:
             if not s.redis_url:
@@ -115,6 +118,7 @@ def build_app(
     )
     app.state.identity.on_event = app.state.metrics.security_event
     app.state.sessions = session_service
+    app.state.suite_api = suite_api if suite else None
     if session_service is not None:
         session_service.on_event = app.state.metrics.security_event
     app.include_router(router, prefix=BASE)
