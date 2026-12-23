@@ -344,7 +344,7 @@ endpoints:
     roles:
     - admin
     ownership: admin
-    note: admin; reason required; not yourself or the last admin
+    note: admin; reason required (and the account's email with AUTH_MODE=suite); not yourself or the last admin
   GET /api/identity/v1/admin/accounts/{accountId}/export:
     roles:
     - admin
@@ -529,7 +529,7 @@ endpoints:
     - staff
     - admin
     ownership: self
-    note: password confirms; an admin carries it out
+    note: password confirms, or the account's email with AUTH_MODE=suite; an admin carries it out
   GET /api/identity/v1/me/export:
     roles:
     - user

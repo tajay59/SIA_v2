@@ -461,7 +461,7 @@ paths:
   /me/erasure-request:
     post:
       tags: [me]
-      summary: Ask for my account and personal data to be erased (password confirms; an admin carries it out)
+      summary: Ask for my account and personal data to be erased (password confirms, or the account's email with AUTH_MODE=suite; an admin carries it out)
       description: |
         Sets `erasureRequestedAt` and publishes `user.erasure_requested` (admins are emailed). Asking again changes
         nothing. An admin then calls `POST /admin/accounts/{accountId}/erase` (BSD §8 right to erasure).
@@ -506,7 +506,7 @@ paths:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
       tags: [admin-accounts]
-      summary: Erase an account's personal data (admin; reason required; not yourself or the last admin)
+      summary: Erase an account's personal data (admin; reason required, and the account's email with AUTH_MODE=suite; not yourself or the last admin)
       description: |
         Removes the person's name, contact details, addresses, password and MFA secret, revokes every session,
         anonymises the audit entries the person made (name and IP) and publishes `user.deleted`; the emptied
