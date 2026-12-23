@@ -3052,7 +3052,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td><code>DATA_KEY</code> (encrypts TOTP secrets in own mode, session tokens in suite mode)</td>
 <td>identity-svc, the same on both hosts</td>
 <td>Secret file</td>
-<td>After an exposure only. In suite mode: stop identity-svc on both hosts, replace the key on both, start again. Everybody signs in again: a session made with the old key answers 401 and is removed when its time is up. Hosts with different keys refuse each other's sessions the same way, and identity-svc logs <code>a session cannot be opened with this DATA_KEY</code></td>
+<td>After an exposure only. In suite mode: stop identity-svc on both hosts, replace the key on both, start again. Everybody signs in again: a session made with the old key answers 401 and is removed when its time is up. <strong>A host started with a wrong key ends the session of every browser that reaches it</strong>: compare the key's checksum on both hosts before a start. identity-svc logs <code>a session cannot be opened with this DATA_KEY</code></td>
 </tr>
 <tr>
 <td>SMTP (CIMH mail)</td>

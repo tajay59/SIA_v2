@@ -684,7 +684,8 @@ class SessionService:
 
     def _open(self, doc: dict[str, Any]) -> dict[str, str]:
         """The session's tokens. Sealed with another `DATA_KEY` (it was replaced): the person signs in again. The
-        session is kept, because the wrong key may be this process's: a host set up wrongly must not end everyone's."""
+        record is not deleted here, but the web app answers the 401 by signing out, which does delete it: a host started
+        with a wrong key ends the session of every browser that reaches it."""
         try:
             tokens: dict[str, str] = json.loads(self.env.open(doc["tokens"], doc["id"]))
         except InvalidTag as exc:
