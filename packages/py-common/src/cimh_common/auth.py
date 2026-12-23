@@ -185,8 +185,9 @@ class JwksCache:
     """Caches the issuer's JWKS.
 
     Refetches after `ttl` seconds or on an unknown `kid`, but never more often than `refetch_min_interval`, so
-    a flood of forged `kid` values cannot hammer the issuer. A failed fetch keeps the last good keys; with no
-    keys at all the answer is 503, not 401.
+    a flood of forged `kid` values cannot hammer the issuer. Calls that need a key while a fetch is running wait
+    for it (a fresh process, a new signing key); calls whose key is cached do not. A failed fetch keeps the last
+    good keys; with no keys at all the answer is 503, not 401.
     """
 
     def __init__(
@@ -203,19 +204,19 @@ class JwksCache:
         self._keys: dict[str, Any] = {}
         self._loaded = False
         self._fetched_at = float("-inf")  # last successful fetch
-        self._attempted_at = float("-inf")  # last attempt, successful or not
+        self._attempted_at = float("-inf")  # end of the last attempt, successful or not
         self._lock = asyncio.Lock()
 
     async def _refresh(self) -> None:
-        self._attempted_at = self._clock()
         try:
             jwks = await self._fetch()
         except Exception as exc:
+            self._attempted_at = self._clock()
             log.warning("jwks fetch failed; keeping %d cached keys (%s)", len(self._keys), type(exc).__name__)
             return
         self._keys = _parse_keys(jwks)
         self._loaded = True
-        self._fetched_at = self._attempted_at
+        self._fetched_at = self._attempted_at = self._clock()
 
     def _wants_fetch(self, kid: str) -> bool:
         now = self._clock()
@@ -223,7 +224,8 @@ class JwksCache:
         return (stale or kid not in self._keys) and now - self._attempted_at >= self._min_interval
 
     async def get(self, kid: str) -> Any:
-        if self._wants_fetch(kid):
+        someone_fetches = kid in self._keys and self._lock.locked()  # a stale key is good enough meanwhile
+        if self._wants_fetch(kid) and not someone_fetches:
             async with self._lock:
                 if self._wants_fetch(kid):
                     await self._refresh()
