@@ -4,6 +4,7 @@
  * (admins) and Merge, kept apart at the foot. `organisationId === null` = create a new organisation.
  */
 import {
+  accountAdminUrl,
   type AccountSummary,
   ApiError,
   call,
@@ -15,6 +16,7 @@ import {
   ifMatch,
   type Organisation,
   StatusChip,
+  suiteMode,
   useNotify,
   useSession,
 } from '@cimh/web-app'
@@ -28,6 +30,9 @@ import { ORG_TYPES, orgTypeTitle } from '../organisations'
 const props = defineProps<{ organisationId: string | null }>()
 const emit = defineEmits<{ saved: [o: Organisation, created: boolean]; merged: [id: string] }>()
 const session = useSession()
+// Suite mode: organisations are kept by the sign-in service; here they are read only.
+const suite = suiteMode()
+const canEdit = computed(() => session.isAdmin && !suite)
 const notify = useNotify()
 
 const org = ref<Organisation | null>(null)
@@ -190,7 +195,15 @@ const maxLen = (v: string) => v.length <= 200 || 'At most 200 characters'
         <p v-if="moreMembers" class="t-caption muted">Showing the first 20.</p>
       </section>
 
-      <section v-if="session.isAdmin" class="group" aria-labelledby="or-edit">
+      <section v-if="suite && session.isAdmin" class="group" aria-labelledby="or-suite">
+        <h3 id="or-suite" class="console-title">Changes</h3>
+        <p class="t-body muted measure">Organisations are created, edited and merged in the sign-in service.</p>
+        <div class="row">
+          <v-btn class="m3" variant="outlined" :href="accountAdminUrl()">Open the sign-in service’s administration</v-btn>
+        </div>
+      </section>
+
+      <section v-if="canEdit" class="group" aria-labelledby="or-edit">
         <h3 id="or-edit" class="console-title">{{ isNew ? 'Details' : 'Edit details' }}</h3>
         <v-form ref="formRef" class="stack" @submit.prevent="save">
           <v-text-field v-model="form.name" label="Name" :rules="[required, maxLen]" />
@@ -216,7 +229,7 @@ const maxLen = (v: string) => v.length <= 200 || 'At most 200 characters'
         </v-form>
       </section>
 
-      <section v-if="session.isAdmin && org && !org.mergedInto" class="group merge" aria-labelledby="or-merge">
+      <section v-if="canEdit && org && !org.mergedInto" class="group merge" aria-labelledby="or-merge">
         <h3 id="or-merge" class="console-title">Merge a duplicate</h3>
         <p class="t-body muted measure">
           If {{ org.name }} is a duplicate, merge it into the right organisation: its members and request visibility move there and it becomes

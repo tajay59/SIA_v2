@@ -3,7 +3,7 @@
 import { AuthCard, SignupForm } from '@cimh/web-app'
 import { ref } from 'vue'
 
-definePage({ meta: { guard: 'public', title: 'Sign up', layout: 'bare' } })
+definePage({ meta: { guard: 'public', title: 'Sign up', layout: 'bare', ownSignIn: true } })
 const step = ref(0)
 const steps = [
   'Fill in the form',

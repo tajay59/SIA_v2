@@ -3,7 +3,7 @@
 import { AuthCard, ForgotForm } from '@cimh/web-app'
 import { useRoute, useRouter } from 'vue-router'
 
-definePage({ meta: { guard: 'public', title: 'Forgot password', layout: 'bare' } })
+definePage({ meta: { guard: 'public', title: 'Forgot password', layout: 'bare', ownSignIn: true } })
 
 const route = useRoute()
 const router = useRouter()

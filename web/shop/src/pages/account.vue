@@ -8,12 +8,13 @@
  * (they need a password or a code). Logic: web-app `useProfile` (shared with SIA /profile).
  */
 import {
+  accountUrl,
   AddressDialog,
   countries,
   countryName,
   MAX_ADDRESSES,
   PasswordField,
-
+  suiteMode,
   useProfile,
   useThemeMode,
   VerifyForm,
@@ -25,6 +26,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 definePage({ meta: { guard: 'auth', title: 'Your account' } })
 
+// Suite mode: email, password, two-step verification and sessions are kept by the sign-in service.
+const suite = suiteMode()
 const p = useProfile('/')
 const {
   session,
@@ -212,8 +215,10 @@ const detailsLine = computed(() => {
         <div v-if="open === 'details'" id="details-form" class="row-body">
           <v-form ref="detailsForm" @submit.prevent="submitDetails">
             <div class="grid">
-              <v-text-field v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
-              <v-text-field v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
+              <v-text-field v-if="suite" :model-value="details.firstname" label="First name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
+              <v-text-field v-else v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
+              <v-text-field v-if="suite" :model-value="details.lastname" label="Last name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
+              <v-text-field v-else v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
               <v-text-field v-model="details.phone" label="Phone (optional)" type="tel" autocomplete="tel" :error-messages="errors.phone" />
               <v-text-field v-model="details.department" label="Department (optional)" :error-messages="errors.department" />
               <v-autocomplete v-model="details.country" label="Country" :items="countries()" autocomplete="country" :rules="[rule(countrySchema)]" />
@@ -271,7 +276,22 @@ const detailsLine = computed(() => {
       </section>
 
       <!-- Sign-in -->
-      <section class="acct-row" aria-labelledby="r-sign">
+      <section v-if="suite" class="acct-row" aria-labelledby="r-sign">
+        <div class="row-head">
+          <div class="row-name">
+            <h2 id="r-sign">Sign-in</h2>
+            <p>Kept on the CIMH sign-in page</p>
+          </div>
+          <div class="row-value">
+            <p class="val-main">{{ account.email }}</p>
+            <p class="val-sub">Change your email, password and two-step verification, and see your sessions, there.</p>
+          </div>
+          <div class="row-btns">
+            <v-btn variant="outlined" :href="accountUrl()">Manage sign-in</v-btn>
+          </div>
+        </div>
+      </section>
+      <section v-else class="acct-row" aria-labelledby="r-sign">
         <div class="row-head">
           <div class="row-name">
             <h2 id="r-sign">Sign-in</h2>
@@ -386,7 +406,8 @@ const detailsLine = computed(() => {
               undone. Download your data first if you want a copy.
             </p>
             <v-alert v-if="eraseError" type="error" variant="tonal" density="compact">{{ eraseError }}</v-alert>
-            <PasswordField v-model="erasePassword" label="Your password" name="erase-password" autocomplete="current-password" :rules="[(v: unknown) => !!v || 'Required']" />
+            <v-text-field v-if="suite" v-model="erasePassword" label="Your email address" name="erase-email" type="email" autocomplete="email" hint="Type this account's email address to confirm" persistent-hint :rules="[(v: unknown) => !!v || 'Required']" />
+            <PasswordField v-else v-model="erasePassword" label="Your password" name="erase-password" autocomplete="current-password" :rules="[(v: unknown) => !!v || 'Required']" />
             <div class="row-end">
               <v-btn variant="text" @click="eraseOpen = false">Cancel</v-btn>
               <v-btn type="submit" color="error" :loading="eraseBusy">Ask to delete</v-btn>

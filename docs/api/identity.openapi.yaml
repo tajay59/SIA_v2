@@ -445,6 +445,10 @@ paths:
         Everything identity-svc holds about the caller: profile, addresses, status history and the audit trail
         about the account. Staff who acted on the account appear by role only. Other services add their own
         `sections` (order-svc: requests, quotes and files, P5). Audited as `privacy.exported`.
+
+        `AUTH_MODE=suite`: the bundle is this application's data only. The account view leaves out the sign-in
+        state (`mfaEnabled`, `verifiedAt`); name, email, role and organisation are the copy taken at the last
+        sign-in; `heldElsewhere.signInService` lists what the sign-in service holds instead.
       responses:
         '200':
           description: Export, sent as a download
@@ -457,10 +461,16 @@ paths:
   /me/erasure-request:
     post:
       tags: [me]
-      summary: Ask for my account and personal data to be erased (password confirms; an admin carries it out)
+      summary: Ask for my account and personal data to be erased (password confirms, or the account's email with AUTH_MODE=suite; an admin carries it out)
       description: |
         Sets `erasureRequestedAt` and publishes `user.erasure_requested` (admins are emailed). Asking again changes
         nothing. An admin then calls `POST /admin/accounts/{accountId}/erase` (BSD §8 right to erasure).
+
+        What confirms the request depends on the mode. `AUTH_MODE=own`: `password` is required (401
+        `INVALID_CREDENTIALS` when it is wrong). `AUTH_MODE=suite`: this application sees no password, so `email`
+        is required and must be the account's own email address (case and outer spaces ignored); a missing or
+        different address answers 422 `VALIDATION_FAILED` with `errors[].field` = `email`, never 401. The field
+        the mode does not use is ignored.
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
       requestBody:
         required: true
@@ -469,12 +479,13 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [password]
               properties:
-                password: { type: string, minLength: 1, maxLength: 256 }
+                password: { type: string, minLength: 1, maxLength: 256, description: 'Required with `AUTH_MODE=own`' }
+                email: { type: string, minLength: 1, maxLength: 320, description: 'The account''s email address, typed again. Required with `AUTH_MODE=suite`' }
       responses:
         '202': { description: Request recorded }
         '401': { $ref: './common.yaml#/components/responses/Unauthorized' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
 
   /admin/accounts/{accountId}/export:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
@@ -495,20 +506,34 @@ paths:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
       tags: [admin-accounts]
-      summary: Erase an account's personal data (admin; reason required; not yourself or the last admin)
+      summary: Erase an account's personal data (admin; reason required, and the account's email with AUTH_MODE=suite; not yourself or the last admin)
       description: |
         Removes the person's name, contact details, addresses, password and MFA secret, revokes every session,
         anonymises the audit entries the person made (name and IP) and publishes `user.deleted`; the emptied
         document is removed once the event is out. Consumers replace their copies with `[deleted]`; order-svc
         also cancels the person's open requests (P5). Requests stay as financial records (BSD §8).
+
+        `email` is the email address of the account being erased, typed by the admin (case and outer spaces
+        ignored). `AUTH_MODE=suite`: required. `AUTH_MODE=own`: optional, checked when sent. Missing (suite) or
+        different: 422 `VALIDATION_FAILED` with `errors[].field` = `email`, and nothing is erased. In suite mode
+        this erases the data held here; the account at the sign-in service is removed there.
       parameters:
         - { $ref: './common.yaml#/components/parameters/IfMatch' }
         - { $ref: './common.yaml#/components/parameters/CsrfToken' }
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/ReasonBody' } } }
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 500 }
+                email: { type: string, minLength: 1, maxLength: 320, description: 'Email address of the account to erase. Required with `AUTH_MODE=suite`' }
       responses:
         '204': { description: Erased }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
         '403': { $ref: './common.yaml#/components/responses/Forbidden' }
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
@@ -1050,6 +1075,16 @@ components:
                       to: {}
                       reason: { type: [string, 'null'] }
         notes: { type: array, items: { type: string } }
+        heldElsewhere:
+          type: object
+          description: '`AUTH_MODE=suite` only: data about the person that this application does not hold, and who does'
+          properties:
+            signInService:
+              type: object
+              required: [holds, note]
+              properties:
+                holds: { type: array, items: { type: string }, description: Kinds of data the sign-in service holds }
+                note: { type: string }
     Account:
       allOf:
         - $ref: '#/components/schemas/AccountSummary'

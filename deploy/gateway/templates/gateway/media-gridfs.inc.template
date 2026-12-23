@@ -1,0 +1,24 @@
+# GATEWAY_FILE_STORE=gridfs: public images are answered by catalog-svc at its root path /media/ and kept here
+# for an hour (only 200s; one copy per path whatever the query string; revalidated with the ETag afterwards).
+# /_protected/ is not used: document-svc streams downloads itself in this mode.
+location /_protected/ { return 404; }
+location /media/ {
+  set $up ${GATEWAY_UPSTREAM_CATALOG};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  # Public files: nothing about the caller goes along, and nothing per-caller is stored.
+  proxy_set_header Authorization "";
+  proxy_set_header Cookie "";
+  # The service marks these files immutable for browsers; that header still goes out, but how long the
+  # gateway keeps its copy is decided here.
+  proxy_ignore_headers Set-Cookie Cache-Control Expires;
+  proxy_hide_header Set-Cookie;
+  proxy_cache media;
+  proxy_cache_key $uri;
+  proxy_cache_valid 200 1h;
+  proxy_cache_revalidate on;
+  proxy_cache_lock on;
+  proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header X-Cache-Status $upstream_cache_status always;
+}

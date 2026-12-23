@@ -1,0 +1,8 @@
+# GATEWAY_AUTH_MODE=own: identity-svc's own password routes, rate limited as on the edge in deploy/nginx.
+location ~ ^/api/identity/v1/auth/(login|register|verify|password) {
+  limit_req zone=auth burst=5 nodelay;
+  set $up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+}
+location = /health { default_type application/json; return 200 '{"status":"ok"}'; }

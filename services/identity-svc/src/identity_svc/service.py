@@ -14,7 +14,7 @@ from typing import Any
 
 from pymongo import ReturnDocument
 
-from cimh_common.auth import CIMH_DOMAIN, SERVICE_AUDIENCE, SERVICE_CLIENT_PREFIX, Principal
+from cimh_common.auth import CIMH_DOMAIN, SERVICE_AUDIENCE, SERVICE_CLIENT_PREFIX, Principal, auth_mode
 from cimh_common.clients import CLIENT_SCOPES, CODES_CLAIM
 from cimh_common.errors import ProblemError, conflict, forbidden, not_found, unauthorized
 from cimh_common.ids import new_id, ulid
@@ -658,7 +658,12 @@ class IdentityService:
         if acc is None:
             raise not_found("Account not found") if for_admin else unauthorized()
         view = account_view(acc, staff_view=True, org_name=await self._org_name(acc.get("organisationId")))
-        out = {
+        suite = auth_mode() == "suite"
+        if suite:
+            # The entry is a directory entry: sign-in state is not this application's to report.
+            for field in privacy.SIGN_IN_FIELDS:
+                view.pop(field, None)
+        out: dict[str, Any] = {
             "generatedAt": iso(now()),
             "subjectId": subject_id,
             "sections": {
@@ -672,6 +677,8 @@ class IdentityService:
                 "ask CIMH for a copy until they are part of this export."
             ],
         }
+        if suite:
+            out["heldElsewhere"] = privacy.held_elsewhere()
         await self.store.record_audit(
             actor=actor_of(by),
             action="privacy.exported",
@@ -681,10 +688,16 @@ class IdentityService:
         )
         return out
 
-    async def request_erasure(self, p: Principal, password: str, cid: str) -> None:
+    async def request_erasure(self, p: Principal, password: str | None, email: str | None, cid: str) -> None:
         acc = await self._me(p)
-        if not await sec.verify_password_async(acc.get("passwordHash"), password):
-            raise unauthorized("Password is wrong", code="INVALID_CREDENTIALS")
+        if auth_mode() == "suite":
+            # No password ever reaches this application in this mode: the person types the account's email.
+            privacy.confirm_email(acc, email, required=True)
+        else:
+            if password is None:
+                raise privacy.missing("password")
+            if not await sec.verify_password_async(acc.get("passwordHash"), password):
+                raise unauthorized("Password is wrong", code="INVALID_CREDENTIALS")
         if acc.get("erasureRequestedAt"):
             return
         t = now()
@@ -707,12 +720,17 @@ class IdentityService:
                 correlation_id=cid,
             )
 
-    async def erase(self, p: Principal, account_id: str, version: int, reason: str, cid: str) -> None:
+    async def erase(
+        self, p: Principal, account_id: str, version: int, reason: str, cid: str, email: str | None = None
+    ) -> None:
         if account_id == p.sub:
             raise conflict("ACCOUNT_ILLEGAL_TRANSITION", "You cannot erase your own account; ask another admin")
         acc = await self.store.accounts.find_one({"id": account_id, "deletedAt": {"$exists": False}})
         if acc is None:
             raise not_found("Account not found")
+        # The admin types the email of the account to erase. Required where there is no other confirmation
+        # (suite mode); checked whenever it is sent.
+        privacy.confirm_email(acc, email, required=auth_mode() == "suite")
         if acc["role"] == "admin" and acc["status"] == "ACTIVE":
             await self._ensure_not_last_admin(account_id)
         done = await privacy.strip_account(

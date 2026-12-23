@@ -115,7 +115,16 @@ class EmailChangeIn(Strict):
 
 
 class ErasureRequestIn(Strict):
-    password: str = Field(min_length=1, max_length=256)
+    # `AUTH_MODE=own`: the password confirms. `suite`: this application sees no password, so the account's
+    # email does. The mode decides which one is required (422 when it is missing).
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+    email: str | None = Field(default=None, min_length=1, max_length=320)
+
+
+class EraseIn(Strict):
+    reason: str = Field(min_length=3, max_length=500)
+    # The email of the account to erase, typed by the admin: required in `AUTH_MODE=suite`.
+    email: str | None = Field(default=None, min_length=1, max_length=320)
 
 
 class PasswordChangeIn(Strict):
@@ -393,7 +402,7 @@ async def export_me(request: Request, me: Principal = Depends(current_principal)
 async def erasure_request(
     body: ErasureRequestIn, request: Request, me: Principal = Depends(current_principal)
 ) -> Response:
-    await svc(request).request_erasure(me, body.password, cid(request))
+    await svc(request).request_erasure(me, body.password, body.email, cid(request))
     return Response(status_code=202)
 
 
@@ -473,9 +482,9 @@ async def export_account(accountId: str, request: Request, me: Principal = Depen
 
 @router.post("/admin/accounts/{accountId}/erase", status_code=204, tags=["admin-accounts"])
 async def erase(
-    accountId: str, body: ReasonIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
+    accountId: str, body: EraseIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> Response:
-    await svc(request).erase(me, accountId, if_match(version), body.reason, cid(request))
+    await svc(request).erase(me, accountId, if_match(version), body.reason, cid(request), body.email)
     return Response(status_code=204)
 
 

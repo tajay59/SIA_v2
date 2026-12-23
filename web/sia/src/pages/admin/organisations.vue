@@ -4,7 +4,7 @@
  * (`?open=<id>`, `?open=new` to create) beside it on wide screens; narrow screens show the record alone with a
  * way back. Admins edit, create and merge; staff read.
  */
-import { call, countryName, identity, type Organisation, useCursorList, useSession } from '@cimh/web-app'
+import { call, countryName, identity, type Organisation, suiteMode, useCursorList, useSession } from '@cimh/web-app'
 import { mdiArrowLeft, mdiMagnify, mdiPlus } from '@mdi/js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useDisplay } from 'vuetify'
@@ -21,7 +21,13 @@ const display = useDisplay()
 const session = useSession()
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
 const q = ref(str(route.query.q) ?? '')
-const openId = computed(() => str(route.query.open))
+// Suite mode: read only (the sign-in service keeps organisations), so nothing is created here: no button, and
+// an old `?open=new` link opens nothing.
+const canCreate = computed(() => session.isAdmin && !suiteMode())
+const openId = computed(() => {
+  const id = str(route.query.open)
+  return id === 'new' && suiteMode() ? null : id
+})
 const isNew = computed(() => openId.value === 'new')
 
 const list = useCursorList<Organisation>((cursor) =>
@@ -94,7 +100,7 @@ const summary = computed(() => {
       />
       <!-- In the search strip, not the title row: at 360 px the title + button pushed the page sideways. -->
       <span class="spacer" />
-      <v-btn v-if="session.isAdmin" class="m3 new-org" color="primary" variant="flat" :prepend-icon="mdiPlus" @click="open('new')">New organisation</v-btn>
+      <v-btn v-if="canCreate" class="m3 new-org" color="primary" variant="flat" :prepend-icon="mdiPlus" @click="open('new')">New organisation</v-btn>
     </div>
 
     <div class="console-panels panels" :class="{ split: wide && openId }">
@@ -110,7 +116,7 @@ const summary = computed(() => {
             <p class="t-body">{{ q.trim() ? `No organisation matches “${q.trim()}”.` : 'No organisations yet.' }}</p>
             <div class="row">
               <v-btn v-if="q.trim()" class="m3" variant="outlined" @click="q = ''">Clear search</v-btn>
-              <v-btn v-if="session.isAdmin" class="m3" variant="outlined" :prepend-icon="mdiPlus" @click="open('new')">New organisation</v-btn>
+              <v-btn v-if="canCreate" class="m3" variant="outlined" :prepend-icon="mdiPlus" @click="open('new')">New organisation</v-btn>
             </div>
           </div>
           <TransitionGroup v-else tag="ul" name="orow" class="rows" @before-leave="pinLeaving">

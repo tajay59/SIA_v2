@@ -7,6 +7,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, call, identity, ifMatch } from './api'
+import { suiteMode } from './auth-mode'
 import { downloadJson, exportFilename } from './download'
 import { checkForm, type FormLike } from './form'
 import { useNotify } from './notify'
@@ -74,10 +75,11 @@ export function useProfile(afterLogout: string) {
 
   async function saveDetails(): Promise<boolean> {
     if (saving.value || !(await checkForm(detailsForm.value))) return false
+    // Suite mode: the name is the sign-in service's (written here at every sign-in), so it is not sent.
+    const names = suiteMode() ? {} : { firstname: details.firstname.trim(), lastname: details.lastname.trim() }
     return patch(
       {
-        firstname: details.firstname.trim(),
-        lastname: details.lastname.trim(),
+        ...names,
         phone: details.phone.trim() || null,
         department: details.department.trim() || null,
         country: details.country || null,
@@ -206,12 +208,15 @@ export function useProfile(afterLogout: string) {
     eraseBusy.value = true
     eraseError.value = null
     try {
-      await call(() => identity.POST('/me/erasure-request', { body: { password: erasePassword.value } }))
+      // Behind the sign-in service there is no password here: the typed email address confirms.
+      const body = suiteMode() ? { email: erasePassword.value.trim() } : { password: erasePassword.value }
+      await call(() => identity.POST('/me/erasure-request', { body }))
       eraseOpen.value = false
       await session.load(true)
       notify.toast('Request sent. An administrator will erase your account.', 'success')
     } catch (e) {
       if (e instanceof ApiError && e.status === 401 && e.code === 'INVALID_CREDENTIALS') eraseError.value = 'Your password is not correct.'
+      else if (suiteMode() && e instanceof ApiError && e.status === 422) eraseError.value = "That is not this account's email address."
       else notify.report(e)
     } finally {
       eraseBusy.value = false

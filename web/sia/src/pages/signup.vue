@@ -6,7 +6,7 @@
 import { AuthCard, SignupForm } from '@cimh/web-app'
 import { ref } from 'vue'
 
-definePage({ meta: { guard: 'public', title: 'Sign up', layout: 'bare' } })
+definePage({ meta: { guard: 'public', title: 'Sign up', layout: 'bare', ownSignIn: true } })
 const step = ref(0)
 const steps = ['Fill in the form with your CIMH email', 'Confirm the email with a code', 'An administrator gives the account staff access']
 </script>

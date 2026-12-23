@@ -1,0 +1,102 @@
+# One app's site (included by the SHOP and the SIA server; $session_app and root are set there).
+# Upstreams are settings, resolved at request time when they are names (resolver in gateway.conf).
+
+limit_conn perip 50;
+set $session_status "";
+include /etc/nginx/conf.d/gateway/headers.inc;
+if ($is_internal) { return 404; }
+
+# Sign-in routes, the session check (suite) and /health: one file per mode.
+include /etc/nginx/conf.d/gateway/server-${GATEWAY_AUTH_MODE}.inc;
+
+location /api/identity/v1/ {
+  limit_req zone=api burst=40 nodelay;
+  set $up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+location /api/catalog/v1/ {
+  limit_req zone=api burst=40 nodelay;
+  set $up ${GATEWAY_UPSTREAM_CATALOG};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+# Announcement socket: WebSocket to catalog-push. Its own headers (proxy.inc clears Connection), idle timeout
+# above the server's 25 s ping, at most 20 sockets per address (a tab holds one).
+location = /api/catalog/v1/announcements/stream {
+  limit_conn perip 20;
+  set $up ${GATEWAY_UPSTREAM_PUSH};
+  proxy_pass http://$up;
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_set_header Host $http_host;
+  proxy_set_header Origin $http_origin;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto $client_scheme;
+  proxy_read_timeout 75s;
+  proxy_send_timeout 75s;
+  proxy_buffering off;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+# Image uploads: up to 10 files of 20 MB; the service checks each file.
+location ~ ^/api/catalog/v1/products/[^/]+/images$ {
+  limit_req zone=api burst=10 nodelay;
+  client_max_body_size 210m;
+  proxy_request_buffering off;
+  set $up ${GATEWAY_UPSTREAM_CATALOG};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+# Staff only (SIA web, mobile): never routed on the SHOP port.
+location /api/inventory/v1/ {
+  if ($session_app != sia) { return 404; }
+  limit_req zone=api burst=40 nodelay;
+  set $up ${GATEWAY_UPSTREAM_INVENTORY};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+location /api/orders/v1/ {
+  limit_req zone=api burst=20 nodelay;
+  set $up ${GATEWAY_UPSTREAM_ORDER};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+# Uploads up to 20 MB. Downloads: Range and If-Range go to the service as sent (nothing here caches or
+# rewrites them), so a file streamed by document-svc can be fetched in parts.
+location /api/documents/v1/ {
+  limit_req zone=api burst=20 nodelay;
+  client_max_body_size 21m;
+  proxy_request_buffering off;
+  set $up ${GATEWAY_UPSTREAM_DOCUMENT};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+
+# /media/ (and /_protected/ on the volume): one file per file store.
+include /etc/nginx/conf.d/gateway/media-${GATEWAY_FILE_STORE}.inc;
+
+# Any other /api/ path is not ours: never the web app's index.html.
+location /api/ { return 404; }
+
+location /assets/ {
+  gzip on;
+  gzip_static on;  # serve the .gz the build stored (level 9), else compress on the fly
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control "public, max-age=31536000, immutable" always;
+  try_files $uri =404;
+}
+location / {
+  gzip on;
+  gzip_static on;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control "no-cache" always;
+  try_files $uri /index.html;
+}

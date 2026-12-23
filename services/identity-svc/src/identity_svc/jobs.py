@@ -9,7 +9,8 @@ Jobs:
   purge_accounts      REJECTED / EXPIRED for > 90 days -> personal data removed, `user.deleted` published,
                       audit entries of that person anonymised; the emptied document is removed once the
                       relay has published the tombstone (the outbox lives on the document, so deletion is
-                      two-phase).
+                      two-phase). The same for a directory entry whose account at the sign-in service has
+                      been gone for > 90 days (`AUTH_MODE=suite`; the session service sets the mark).
 Every job is idempotent and bounded per run (`batch`), so a crash or a second runner is harmless.
 """
 
@@ -29,11 +30,14 @@ from cimh_common.outbox import new_event
 
 from .privacy import strip_account
 from .service import user_ref
+from .sessions import GONE_FIELD
 from .store import Store, now
 
 log = logging.getLogger("identity.jobs")
 
 SYSTEM_ACTOR = {"id": "system", "name": "System", "role": "service"}
+PURGE_REASON = "Retention: 90 days after rejection or expiry"
+GONE_REASON = "Retention: 90 days after the account was removed at the sign-in service"
 
 
 @dataclass(frozen=True)
@@ -150,19 +154,29 @@ class Jobs:
         async for acc in cursor:
             if await self._strip(acc, t):
                 stripped += 1
+        # Directory entries whose account at the sign-in service is gone. The period runs from the mark, not
+        # from `updatedAt`; the strip matches only while the mark is still that old (a sign-in removes it).
+        gone = {GONE_FIELD: {"$lt": cutoff}}
+        cursor = self.store.accounts.find({**gone, "deletedAt": {"$exists": False}}).limit(self.s.batch)
+        async for acc in cursor:
+            if await self._strip(acc, t, reason=GONE_REASON, only_if=gone):
+                stripped += 1
         # Phase 2: the tombstone was published (outbox empty) -> remove the document.
         res = await self.store.accounts.delete_many({"deletedAt": {"$exists": True}, "outbox.0": {"$exists": False}})
         return {"purged": stripped, "removed": res.deleted_count}
 
-    async def _strip(self, acc: dict[str, Any], t: datetime) -> bool:
+    async def _strip(
+        self, acc: dict[str, Any], t: datetime, *, reason: str = PURGE_REASON, only_if: dict[str, Any] | None = None
+    ) -> bool:
         return await strip_account(
             self.store,
             acc,
             t,
             actor=SYSTEM_ACTOR,
             action="account.deleted",
-            reason="Retention: 90 days after rejection or expiry",
+            reason=reason,
             correlation_id=f"job-purge-{acc['id']}",
+            only_if=only_if,
         )
 
 

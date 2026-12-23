@@ -7,6 +7,7 @@
  */
 import {
   type Account,
+  accountAdminUrl,
   ApiError,
   call,
   countryName,
@@ -18,6 +19,7 @@ import {
   type Role,
   rule,
   StatusChip,
+  suiteMode,
   useNotify,
   useSession,
 } from '@cimh/web-app'
@@ -148,7 +150,7 @@ async function erase() {
   if (!a) return
   busy.value = true
   try {
-    await call(() => identity.POST('/admin/accounts/{accountId}/erase', { params: params(a), body: { reason: eraseReason.value.trim() } }))
+    await call(() => identity.POST('/admin/accounts/{accountId}/erase', { params: params(a), body: { reason: eraseReason.value.trim(), email: eraseConfirm.value.trim() } }))
     eraseOpen.value = false
     notify.toast('Account erased', 'success')
     emit('erased', a.id)
@@ -172,11 +174,15 @@ const step = computed(() => {
   if (a.status === 'PENDING_VERIFICATION')
     return { tone: 'muted', icon: mdiEmailCheckOutline, text: 'Waiting for email verification', sub: 'Nothing to do yet; the link expires after 24 hours.' }
   if (a.status === 'SUSPENDED') return { tone: 'error', icon: mdiAccountCancelOutline, text: 'Suspended', sub: 'They cannot sign in until an administrator reactivates the account.' }
-  if (a.role === 'admin' && !a.mfaEnabled)
+  if (!suite && a.role === 'admin' && !a.mfaEnabled)
     return { tone: 'muted', icon: mdiShieldKeyOutline, text: 'Two-step verification not set up', sub: 'They are asked to set it up at their next sign-in; admin pages stay locked until then.' }
   return null
 })
 const canAct = computed(() => session.isAdmin)
+// Suite mode: roles, suspending and two-step verification are the sign-in service's (its own admin pages);
+// here the record is read, exported and, on the person's request, erased.
+const suite = suiteMode()
+const canManage = computed(() => canAct.value && !suite)
 const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse())
 </script>
 
@@ -221,7 +227,7 @@ const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse
             <span class="well-gap" aria-hidden="true" />
             <v-btn class="m3 m3-danger" variant="outlined" :prepend-icon="mdiDeleteForeverOutline" :disabled="isSelf" @click="openErase">Erase permanently…</v-btn>
           </template>
-          <v-btn v-else-if="account.status === 'SUSPENDED'" class="m3" color="primary" variant="flat" :loading="busy" @click="reactivate">Reactivate</v-btn>
+          <v-btn v-else-if="account.status === 'SUSPENDED' && canManage" class="m3" color="primary" variant="flat" :loading="busy" @click="reactivate">Reactivate</v-btn>
         </div>
       </section>
       </Transition>
@@ -245,7 +251,7 @@ const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse
           <h3 id="g-access" class="console-title">Sign-in and access</h3>
           <dl class="facts">
             <dt>Role</dt><dd>{{ roleTitle(account.role) }}</dd>
-            <dt>Two-step verification</dt><dd>{{ account.mfaEnabled ? 'On' : 'Off' }}</dd>
+            <template v-if="!suite"><dt>Two-step verification</dt><dd>{{ account.mfaEnabled ? 'On' : 'Off' }}</dd></template>
             <dt>Created</dt><dd class="console-mono">{{ account.createdAt ? formatDateTime(account.createdAt) : '—' }}</dd>
             <dt>Verified</dt><dd class="console-mono">{{ account.verifiedAt ? formatDateTime(account.verifiedAt) : '—' }}</dd>
             <dt>Approved</dt><dd class="console-mono">{{ account.approvedAt ? formatDateTime(account.approvedAt) : '—' }}</dd>
@@ -280,7 +286,13 @@ const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse
         </v-timeline>
       </section>
 
-      <footer v-if="canAct && (account.status === 'ACTIVE' || (account.role === 'admin' && account.mfaEnabled && !isSelf))" class="ar-foot">
+      <footer v-if="suite && canAct" class="ar-foot">
+        <p class="t-body muted">Role, suspending and two-step verification are managed in the sign-in service.</p>
+        <div class="row">
+          <v-btn class="m3" variant="outlined" :href="accountAdminUrl()">Open the sign-in service’s administration</v-btn>
+        </div>
+      </footer>
+      <footer v-else-if="canManage && (account.status === 'ACTIVE' || (account.role === 'admin' && account.mfaEnabled && !isSelf))" class="ar-foot">
         <div class="row">
           <v-btn v-if="account.status === 'ACTIVE'" class="m3" variant="outlined" :disabled="isSelf" @click="newRole = account.role; roleOpen = true">Change role</v-btn>
           <v-btn v-if="account.role === 'admin' && account.mfaEnabled && !isSelf" class="m3" variant="outlined" @click="mfaReason = ''; mfaOpen = true">

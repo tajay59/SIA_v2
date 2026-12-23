@@ -2,7 +2,7 @@
 /** S-15 awaiting approval: what happens now, and the one thing the visitor can do meanwhile (browse). */
 import { AuthCard } from '@cimh/web-app'
 
-definePage({ meta: { guard: 'public', title: 'Awaiting approval', layout: 'bare' } })
+definePage({ meta: { guard: 'public', title: 'Awaiting approval', layout: 'bare', ownSignIn: true } })
 </script>
 
 <template>

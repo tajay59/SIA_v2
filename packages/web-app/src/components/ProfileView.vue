@@ -7,6 +7,7 @@
  */
 import { mdiDelete, mdiPencil, mdiPlus } from '@mdi/js'
 import { formatDate } from '@cimh/web-ui'
+import { accountUrl, suiteMode } from '../auth-mode'
 import { useAppName } from '../bootstrap'
 import { countries, countryName } from '../countries'
 import { useProfile } from '../profile'
@@ -21,6 +22,8 @@ import VerifyForm from './VerifyForm.vue'
 const props = defineProps<{ afterLogout: string; showAddresses?: boolean }>()
 const { dark } = useThemeMode()
 const sia = useAppName() === 'sia'
+// Suite mode: email, password, two-step verification and sessions are kept by the sign-in service.
+const suite = suiteMode()
 const {
   session,
   account,
@@ -86,8 +89,10 @@ const {
     <ProfileSection title="Personal details">
         <v-form ref="detailsForm" class="stack" @submit.prevent="saveDetails">
           <div class="grid-2">
-            <v-text-field v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
-            <v-text-field v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
+            <v-text-field v-if="suite" :model-value="details.firstname" label="First name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
+            <v-text-field v-else v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
+            <v-text-field v-if="suite" :model-value="details.lastname" label="Last name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
+            <v-text-field v-else v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
             <v-text-field v-model="details.phone" label="Phone (optional)" type="tel" autocomplete="tel" :error-messages="errors.phone" />
             <v-text-field v-model="details.department" label="Department (optional)" :error-messages="errors.department" />
             <v-autocomplete v-model="details.country" label="Country" :items="countries()" autocomplete="country" :rules="[rule(countrySchema)]" />
@@ -119,7 +124,18 @@ const {
         <p v-if="addresses.length >= 10" class="t-caption muted">You can save up to 10 addresses.</p>
     </ProfileSection>
 
-    <ProfileSection title="Sign-in">
+    <ProfileSection v-if="suite" title="Sign-in">
+      <div class="row">
+        <div class="stack-sm">
+          <span class="t-label">Email</span>
+          <span class="t-body">{{ account.email }}</span>
+          <span class="t-body muted">Your email, password, two-step verification and sessions are kept on the CIMH sign-in page.</span>
+        </div>
+        <span class="spacer" />
+        <v-btn variant="outlined" class="m3" :href="accountUrl()">Manage sign-in</v-btn>
+      </div>
+    </ProfileSection>
+    <ProfileSection v-else title="Sign-in">
       <div class="stack">
         <div class="row">
           <div class="stack-sm">
@@ -227,7 +243,8 @@ const {
               undone. Download your data first if you want a copy.
             </p>
             <v-alert v-if="eraseError" type="error" variant="tonal" density="compact">{{ eraseError }}</v-alert>
-            <PasswordField v-model="erasePassword" label="Your password" name="erase-password" autocomplete="current-password" :rules="[(v: unknown) => !!v || 'Required']" />
+            <v-text-field v-if="suite" v-model="erasePassword" label="Your email address" name="erase-email" type="email" autocomplete="email" hint="Type this account's email address to confirm" persistent-hint :rules="[(v: unknown) => !!v || 'Required']" />
+            <PasswordField v-else v-model="erasePassword" label="Your password" name="erase-password" autocomplete="current-password" :rules="[(v: unknown) => !!v || 'Required']" />
             <div class="row-end">
               <v-btn variant="text" class="m3" @click="eraseOpen = false">Cancel</v-btn>
               <v-btn type="submit" color="error" class="m3" :loading="eraseBusy">Ask to delete</v-btn>
