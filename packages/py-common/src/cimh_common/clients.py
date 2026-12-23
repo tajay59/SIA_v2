@@ -21,6 +21,7 @@ import os
 import time
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
+from urllib.parse import quote_plus
 
 import httpx
 
@@ -135,9 +136,10 @@ class ServiceTokens:
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
             for url in self.urls:
                 try:
-                    # HTTP Basic with the id and secret as they are. RFC 6749 §2.3.1 form-encodes them first,
-                    # which changes nothing for the ids and generated (letters, digits, - _) secrets used here.
-                    r = await client.post(url, data=self._form(), auth=(self.client_id, self._secret))
+                    # HTTP Basic, the id and secret form-encoded first (RFC 6749 §2.3.1): the same bytes as the
+                    # plain values for the ids and generated (letters, digits, - _) secrets used here.
+                    auth = (quote_plus(self.client_id), quote_plus(self._secret))
+                    r = await client.post(url, data=self._form(), auth=auth)
                 except httpx.HTTPError as exc:
                     last = exc
                     continue

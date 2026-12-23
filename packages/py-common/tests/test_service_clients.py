@@ -113,6 +113,13 @@ def test_token_request_is_a_client_credentials_grant() -> None:
     assert base64.b64decode(value).decode() == "stores-order:s3cr3t"  # the secret is never in the body
 
 
+def test_client_credentials_are_form_encoded_before_basic() -> None:
+    issuer = Issuer()
+    asyncio.run(issuer.tokens(client_id="stores order", client_secret="p+s%:w d").token())
+    value = issuer.token_requests[0].headers["authorization"].split(" ")[1]
+    assert base64.b64decode(value).decode() == "stores+order:p%2Bs%25%3Aw+d"  # RFC 6749 §2.3.1
+
+
 def test_no_audience_parameter_when_configured_off() -> None:
     issuer = Issuer()
     asyncio.run(issuer.tokens(audience=None).token())

@@ -5,10 +5,18 @@ from __future__ import annotations
 import asyncio
 import base64
 
+import httpx
 import jwt
 import pytest
 
-from cimh_common.clients import ACCOUNTS_READ, CLIENT_SCOPES, CODES_CLAIM, STOCK_RESERVE
+from cimh_common.clients import (
+    ACCOUNTS_READ,
+    CLIENT_SCOPES,
+    CODES_CLAIM,
+    STOCK_RESERVE,
+    ServiceTokens,
+    TokenUnavailable,
+)
 
 from .conftest import GOOD_PW, Ctx
 
@@ -162,3 +170,74 @@ def test_a_service_token_is_never_a_person(ctx: Ctx) -> None:
     ctx.seed_account("p@met.bb")
     r = ctx.client.post(ctx.url(TOKEN), data=GRANT, auth=("p@met.bb", GOOD_PW))
     refused(r, 401, "invalid_client")
+
+
+# ---------------------------------------------------------------- the real client against the stand-in
+
+
+def through(ctx: Ctx) -> httpx.MockTransport:
+    """An httpx transport that hands every request to this identity-svc app, bytes and headers unchanged."""
+
+    def forward(request: httpx.Request) -> httpx.Response:
+        r = ctx.client.request(request.method, str(request.url), content=request.content, headers=request.headers)
+        return httpx.Response(r.status_code, headers={"content-type": r.headers["content-type"]}, content=r.content)
+
+    return httpx.MockTransport(forward)
+
+
+def service_tokens(ctx: Ctx, service: str, secret: str, **kw: object) -> ServiceTokens:
+    kw.setdefault("scopes", CLIENT_SCOPES[f"stores-{service}"])
+    return ServiceTokens(
+        "https://testserver" + ctx.url(TOKEN),
+        client_id=f"stores-{service}",
+        client_secret=secret,
+        transport=through(ctx),
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+def test_py_commons_client_gets_a_token_here_and_calls_with_it(ctx: Ctx) -> None:
+    ctx.seed_account("u@met.bb")
+    account = "https://testserver" + ctx.url(f"/internal/accounts/{ctx.account('u@met.bb')['id']}")
+    code = "https://testserver" + ctx.url("/internal/codes/TMPX")
+
+    async def go(tokens: ServiceTokens) -> tuple[int, int]:
+        async with httpx.AsyncClient(transport=through(ctx)) as client:
+            a = await tokens.request(client, "GET", account)
+            c = await tokens.request(client, "GET", code)
+            return a.status_code, c.status_code
+
+    # order: holds accounts:read, not codes:claim. notification: both (the code does not exist: 404).
+    assert asyncio.run(go(service_tokens(ctx, "order", "o-secret"))) == (200, 403)
+    assert asyncio.run(go(service_tokens(ctx, "notification", "n-secret"))) == (200, 404)
+    # A narrower request gives a narrower token.
+    assert asyncio.run(go(service_tokens(ctx, "notification", "n-secret", scopes=[CODES_CLAIM]))) == (403, 404)
+
+
+def test_py_commons_client_is_refused_with_a_wrong_secret_or_scope(ctx: Ctx) -> None:
+    with pytest.raises(TokenUnavailable, match="401 invalid_client"):
+        asyncio.run(service_tokens(ctx, "order", "wrong").token())
+    with pytest.raises(TokenUnavailable, match="400 invalid_scope"):
+        asyncio.run(service_tokens(ctx, "order", "o-secret", scopes=[CODES_CLAIM]).token())
+    with pytest.raises(TokenUnavailable, match="400 invalid_target"):
+        asyncio.run(service_tokens(ctx, "order", "o-secret", audience="sia").token())
+
+
+def test_a_secret_with_reserved_characters_round_trips() -> None:
+    import fakeredis.aioredis
+    from fastapi.testclient import TestClient
+
+    from cimh_common.testing import AsyncMongoMock
+    from identity_svc.config import Settings
+    from identity_svc.main import build_app
+
+    odd = "p+s%:w d/é"
+    ctx = Ctx()
+    app = build_app(
+        Settings(service_secrets={"order": odd}, cookie_secure=True),
+        db=AsyncMongoMock(),
+        redis=fakeredis.aioredis.FakeRedis(),
+        configure_logs=False,
+    )
+    ctx.app, ctx.client = app, TestClient(app, base_url="https://testserver")
+    assert asyncio.run(service_tokens(ctx, "order", odd).token())

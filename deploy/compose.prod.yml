@@ -462,6 +462,7 @@ services:
     <<: *service
     image: ${REGISTRY:-ghcr.io/tajay59}/document-svc@${DOCUMENT_SVC_DIGEST:?set by deploy.sh}
     command: ["python", "-m", "document_svc.consumer"]
+    env_file: [env/prod.env]  # SERVICE_TOKEN_URL: where it gets its token for calls to order-svc
     environment:
       REDIS_URL_FILE: /run/secrets/redis_url_document
       IDENTITY_URL: http://identity-svc:8000
