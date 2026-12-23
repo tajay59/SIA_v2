@@ -27,6 +27,7 @@ from cimh_common.errors import ProblemError, not_found, unauthorized
 
 from .service import ClientCredentialsError, IdentityService, account_view
 from .session_api import suite_logout
+from .suite_profile import own_only
 from .tokens import IssuedTokens
 
 Role = Literal["user", "staff", "admin"]
@@ -204,6 +205,13 @@ def with_etag(body: dict[str, Any], status: int = 200) -> JSONResponse:
     return JSONResponse(body, status_code=status, headers={"ETag": f'"{body.get("version", 1)}"'})
 
 
+async def with_profile(request: Request, view: dict[str, Any]) -> dict[str, Any]:
+    """The account view with country, department and phone read from the sign-in service (`AUTH_MODE=suite`);
+    unchanged in own mode, where they are on the entry."""
+    profiles = request.app.state.suite_profiles
+    return view if profiles is None else dict(await profiles.fill(view))
+
+
 def _set_session_cookies(resp: Response, request: Request, tokens: IssuedTokens) -> None:
     s = request.app.state.settings
     common: dict[str, Any] = {"secure": s.cookie_secure, "samesite": "lax", "domain": s.cookie_domain}
@@ -355,7 +363,7 @@ async def jwks(request: Request) -> JSONResponse:
 
 @router.get("/me", tags=["me"])
 async def get_me(request: Request, me: Principal = Depends(authenticated_principal)) -> JSONResponse:
-    return with_etag(await svc(request).me(me))
+    return with_etag(await with_profile(request, await svc(request).me(me)))
 
 
 @router.patch("/me", tags=["me"])
@@ -365,10 +373,13 @@ async def patch_me(
     fields = body.model_dump(exclude_unset=True, mode="json")
     if not fields:
         raise ProblemError(422, "VALIDATION_FAILED", "Nothing to update")
+    if auth_mode() == "suite" and (refused := own_only(fields)):
+        raise ProblemError(422, "VALIDATION_FAILED", errors=refused)
     for required in ("firstname", "lastname"):
         if required in fields and fields[required] is None:
             raise ProblemError(422, "VALIDATION_FAILED", errors=[{"field": required, "message": "cannot be empty"}])
-    return with_etag(await svc(request).update_me(me, if_match(version), fields, cid(request)))
+    updated = await svc(request).update_me(me, if_match(version), fields, cid(request))
+    return with_etag(await with_profile(request, updated))
 
 
 @router.post("/me/email", status_code=202, tags=["me"], dependencies=OWN_ONLY)
@@ -407,6 +418,7 @@ async def erasure_request(
 
 
 # ---------------------------------------------------------------- admin accounts
+# With AUTH_MODE=suite, sign-ups are decided through /admin/registrations (registrations.py).
 
 
 @router.get("/admin/accounts", tags=["admin-accounts"])
@@ -428,16 +440,16 @@ async def list_accounts(
 
 @router.get("/admin/accounts/{accountId}", tags=["admin-accounts"])
 async def get_account(accountId: str, request: Request, me: Principal = Depends(require_staff)) -> JSONResponse:
-    return with_etag(await svc(request).get_account(accountId))
+    return with_etag(await with_profile(request, await svc(request).get_account(accountId)))
 
 
-@router.post("/admin/accounts/bulk-decision", status_code=207, tags=["admin-accounts"])
+@router.post("/admin/accounts/bulk-decision", status_code=207, tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def bulk(body: BulkIn, request: Request, me: Principal = Depends(require_admin)) -> JSONResponse:
     results = await svc(request).bulk_decision(me, [d.model_dump() for d in body.decisions], cid(request))
     return JSONResponse({"results": results}, status_code=207)
 
 
-@router.post("/admin/accounts/{accountId}/approve", tags=["admin-accounts"])
+@router.post("/admin/accounts/{accountId}/approve", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def approve(
     accountId: str, body: ApproveIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
@@ -446,7 +458,7 @@ async def approve(
     )
 
 
-@router.post("/admin/accounts/{accountId}/deny", tags=["admin-accounts"])
+@router.post("/admin/accounts/{accountId}/deny", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def deny(
     accountId: str, body: ReasonIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
@@ -511,7 +523,7 @@ async def list_orgs(
     return {"items": items, "nextCursor": nxt}
 
 
-@router.post("/organisations", status_code=201, tags=["organisations"])
+@router.post("/organisations", status_code=201, tags=["organisations"], dependencies=OWN_ONLY)
 async def create_org(body: OrgIn, request: Request, me: Principal = Depends(require_admin)) -> JSONResponse:
     return with_etag(await svc(request).create_org(me, body.model_dump(exclude_none=True), cid(request)), 201)
 
@@ -529,7 +541,7 @@ async def patch_org(
     return with_etag(await svc(request).update_org(me, organisationId, if_match(version), fields, cid(request)))
 
 
-@router.post("/organisations/{organisationId}/merge", tags=["organisations"])
+@router.post("/organisations/{organisationId}/merge", tags=["organisations"], dependencies=OWN_ONLY)
 async def merge_org(
     organisationId: str, body: MergeIn, request: Request, me: Principal = Depends(require_admin)
 ) -> JSONResponse:

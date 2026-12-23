@@ -114,7 +114,7 @@ def test_collections_are_declared_and_take_what_the_sign_in_writes(stack: Any) -
 
         await _declare(db_a)
         await _declare(db_a)  # every start-up
-        for name in ("sessions", "signin_states"):
+        for name in ("sessions", "signin_states", "mobile_codes"):
             info = await db_a[name].index_information()
             assert info["expiresAt_1"]["expireAfterSeconds"] == 0, name
             options = (await (await db_a.list_collections(filter={"name": name})).to_list())[0]["options"]
@@ -200,5 +200,33 @@ def test_a_logout_on_one_host_ends_the_session_on_the_other(stack: Any) -> None:
         with pytest.raises(SessionEnded):
             await hosts.a.access_token(handle, "shop")
         assert await db_b["sessions"].count_documents({}) == 0
+
+    _run(stack, body)
+
+
+def test_a_phones_one_time_code_works_once_on_two_hosts(stack: Any) -> None:
+    async def body(db_a: Any, db_b: Any) -> None:
+        from cimh_common.errors import ProblemError
+        from identity_svc.mobile import MobileSignIn, s256
+
+        await _declare(db_a)
+        hosts = Hosts(db_a, db_b)
+        hosts.person.roles = {"sia": ["storekeeper"]}
+        link = "https://sia.test/app/signed-in"
+        a, b = MobileSignIn(hosts.a, db_a, link), MobileSignIn(hosts.b, db_b, link)
+        verifier = uuid.uuid4().hex * 2
+        for _ in range(10):
+            url, binder = await a.begin(s256(verifier), "app-state-0123456789")
+            back = {k: v[0] for k, v in parse_qs(urlsplit(hosts.provider.authorize(url)).query).items()}
+            pending = await b.pending(back["state"])
+            assert pending is not None
+            done = await hosts.b.complete(back, [binder])
+            code = parse_qs(urlsplit(await b.issue_code(done, pending)).query)["code"][0]
+            results = await asyncio.gather(*(m.exchange(code, verifier) for m in (a, b) * 5), return_exceptions=True)
+            won = [r for r in results if not isinstance(r, BaseException)]
+            assert len(won) == 1
+            assert all(isinstance(r, ProblemError) for r in results if r is not won[0])
+            assert await hosts.b.access_token(won[0].handle, "sia", kind="mobile")
+        assert await db_a["mobile_codes"].count_documents({}) == 0
 
     _run(stack, body)

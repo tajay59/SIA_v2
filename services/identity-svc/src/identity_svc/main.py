@@ -15,12 +15,18 @@ from cimh_common.redis_client import redis_client
 from cimh_common.schema_step import check_at_start
 
 from . import security as sec
+from .account_sync import AccountSync, BackgroundChecks
 from .api import router
 from .config import Settings
+from .mobile import MobileSignIn
+from .mobile_api import router as mobile_router
+from .registrations import router as registrations_router
 from .service import IdentityService
 from .session_api import router as session_router
 from .sessions import Provider, SessionService, SuiteSessionRevoker
 from .store import Store
+from .suite_api import SuiteApi, suite_api_from
+from .suite_profile import SuiteProfiles
 from .tokens import KeyRing, TokenService
 
 BASE = "/api/identity/v1"
@@ -34,6 +40,7 @@ def build_app(
     breach_check: sec.BreachCheck | None = None,
     configure_logs: bool = True,
     provider_transport: Any = None,
+    suite_api: SuiteApi | None = None,
 ) -> FastAPI:
     s = settings or Settings.from_env()
     # `own`: the password login, the key ring and the JWKS below are the stand-in for the suite's sign-in
@@ -52,6 +59,7 @@ def build_app(
     envelope = sec.Envelope(s.data_key_b64)
     session_service: SessionService | None = None
     keys: KeyRing | None = None
+    account_checks: BackgroundChecks | None = None
     tokens: Any
     if suite:
         # No Redis in this mode: sessions live in the database every replica shares, and a deleted session is
@@ -61,6 +69,7 @@ def build_app(
         verifier = TokenVerifier(provider.jwks, issuer=s.issuer)
         session_service = SessionService(s, db, envelope, provider)
         tokens = SuiteSessionRevoker(session_service)
+        suite_api = suite_api or suite_api_from(s, transport=provider_transport)
     else:
         if redis is None:
             if not s.redis_url:
@@ -101,6 +110,8 @@ def build_app(
         if not await check_at_start(db, "identity"):  # MONGO_SCHEMA=external: check, change nothing
             await store.ensure_indexes()
         yield
+        if account_checks is not None:
+            await account_checks.close()
 
     app.router.lifespan_context = lifespan
     app.state.metrics.scrape_hooks.append(outbox_backlog_hook(app.state.metrics, {"accounts": db["accounts"]}))
@@ -115,8 +126,19 @@ def build_app(
     )
     app.state.identity.on_event = app.state.metrics.security_event
     app.state.sessions = session_service
+    app.state.suite_api = suite_api if suite else None
+    app.state.suite_profiles = SuiteProfiles(suite_api, db["organisations"]) if suite else None
+    app.state.mobile = (
+        MobileSignIn(session_service, db, s.mobile_app_link) if session_service and s.mobile_app_link else None
+    )
     if session_service is not None:
         session_service.on_event = app.state.metrics.security_event
+        if suite_api is not None:
+            account_checks = BackgroundChecks(AccountSync(session_service, suite_api))
+            session_service.on_ended_there = account_checks.start
+    app.state.account_checks = account_checks
     app.include_router(router, prefix=BASE)
     app.include_router(session_router, prefix=BASE)
+    app.include_router(registrations_router, prefix=BASE)
+    app.include_router(mobile_router, prefix=BASE)
     return app

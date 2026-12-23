@@ -218,7 +218,8 @@ const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse
         <p class="step"><v-icon :icon="step.icon" size="20" />{{ step.text }}</p>
         <p class="t-body step-sub">{{ step.sub }}</p>
         <div v-if="canAct" class="well-acts">
-          <template v-if="account.status === 'PENDING_APPROVAL'">
+          <v-btn v-if="account.status === 'PENDING_APPROVAL' && suite" class="m3" color="primary" variant="flat" :prepend-icon="mdiAccountCheckOutline" to="/admin/approvals">Pending accounts</v-btn>
+          <template v-else-if="account.status === 'PENDING_APPROVAL'">
             <v-btn class="m3" color="primary" variant="flat" :prepend-icon="mdiAccountCheckOutline" @click="decide('approve')">Approve</v-btn>
             <v-btn class="m3 m3-danger" variant="outlined" @click="decide('deny')">Deny</v-btn>
           </template>
@@ -241,9 +242,14 @@ const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse
               {{ account.organisationName ?? (account.isCimh ? 'CIMH' : 'Not linked') }}
               <span v-if="account.organisationText" class="muted"> · given as “{{ account.organisationText }}”</span>
             </dd>
-            <dt>Department</dt><dd>{{ account.department || '—' }}</dd>
-            <dt>Country</dt><dd>{{ countryName(account.country) || '—' }}</dd>
-            <dt>Phone</dt><dd class="console-mono">{{ account.phone || '—' }}</dd>
+            <template v-if="suite && account.profileUnavailable">
+              <dt>Contact</dt><dd>Department, country and phone could not be read from the sign-in service. Try again later.</dd>
+            </template>
+            <template v-else>
+              <dt>Department</dt><dd>{{ account.department || '—' }}</dd>
+              <dt>Country</dt><dd>{{ countryName(account.country) || '—' }}</dd>
+              <dt>Phone</dt><dd class="console-mono">{{ account.phone || '—' }}</dd>
+            </template>
             <dt>Can request items</dt><dd>{{ account.isCimh ? 'No (CIMH account)' : 'Yes' }}</dd>
           </dl>
         </section>

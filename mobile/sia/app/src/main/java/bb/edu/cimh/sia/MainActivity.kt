@@ -25,6 +25,8 @@ import bb.edu.cimh.sia.ui.lock.LockScreen
 import bb.edu.cimh.sia.ui.lock.canLock
 import bb.edu.cimh.sia.ui.login.LoginScreen
 import bb.edu.cimh.sia.ui.login.LoginViewModel
+import bb.edu.cimh.sia.ui.login.SuiteLoginScreen
+import bb.edu.cimh.sia.ui.login.openInBrowser
 import bb.edu.cimh.sia.ui.theme.SiaTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,13 +67,18 @@ class MainActivity : FragmentActivity() {
                 CircularProgressIndicator()
             }
             SessionState.SignedOut, is SessionState.Ended -> {
-                val vm: LoginViewModel = viewModel { LoginViewModel(session) }
                 val message = when {
                     noScreenLock -> "Set a screen lock (PIN, pattern or password) on this device to use SIA Mobile."
                     s is SessionState.Ended -> s.message
                     else -> null
                 }
-                LoginScreen(vm, message)
+                val suite = container.suiteSession
+                if (suite != null) {
+                    SuiteLoginScreen(suite, message, openPage = ::openInBrowser)
+                } else {
+                    val vm: LoginViewModel = viewModel { LoginViewModel(container.ownSession!!) }
+                    LoginScreen(vm, message)
+                }
             }
             is SessionState.SignedIn -> {
                 LaunchedEffect(s.account.id) {
@@ -92,8 +99,11 @@ class MainActivity : FragmentActivity() {
                 }
                 val logout: () -> Unit = {
                     scope.launch {
-                        session.logout()
+                        val next = session.logout()
                         lock.reset()
+                        // Suite mode: sign out of the sign-in service too, or the browser would sign the same
+                        // person in again without asking (a phone is shared).
+                        if (next != null) openInBrowser(next)
                     }
                 }
                 if (locked) {

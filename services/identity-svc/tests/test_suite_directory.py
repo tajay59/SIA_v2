@@ -259,6 +259,11 @@ OWN_ONLY = [
     ("GET", "/.well-known/jwks.json"),
     ("POST", "/me/email"),
     ("POST", "/me/password"),
+    ("POST", "/admin/accounts/bulk-decision"),
+    ("POST", "/admin/accounts/X/approve"),
+    ("POST", "/admin/accounts/X/deny"),
+    ("POST", "/organisations"),
+    ("POST", "/organisations/X/merge"),
     ("POST", "/admin/accounts/X/suspend"),
     ("POST", "/admin/accounts/X/reactivate"),
     ("POST", "/admin/accounts/X/mfa/reset"),
@@ -271,6 +276,9 @@ SUITE_ONLY = [
     ("GET", "/auth/callback?state=x&code=y"),
     ("POST", "/auth/backchannel-logout"),
     ("GET", "/internal/session"),
+    ("GET", "/admin/registrations"),
+    ("POST", "/admin/registrations/X/approve"),
+    ("POST", "/admin/registrations/X/reject"),
 ]
 
 
@@ -319,6 +327,9 @@ def suite_env(monkeypatch: pytest.MonkeyPatch, **changes: str | None) -> None:
         "OIDC_CLIENT_SECRET_SIA": make_secret("sia"),
         "APP_ORIGIN_SHOP": "https://shop.test",
         "APP_ORIGIN_SIA": "https://sia.test/",
+        "SUITE_API_URL": "http://a.test, http://b.test",
+        "SERVICE_TOKEN_URL": "https://signin.test/token",
+        "SERVICE_SECRET": make_secret("svc"),
         **changes,
     }
     for name in ("JWT_PRIVATE_KEY", "JWT_PRIVATE_KEY_FILE", "REDIS_URL", "ALLOW_EPHEMERAL_KEYS", "JWKS_URL"):
@@ -342,6 +353,8 @@ def test_suite_mode_starts_without_a_signing_key_or_redis(monkeypatch: pytest.Mo
     app = build_app(settings, configure_logs=False)
     assert app.state.keys is None
     assert app.state.sessions is not None
+    assert settings.service_client_id == "stores-identity"
+    assert app.state.suite_api.urls == ["http://a.test", "http://b.test"]
 
 
 @pytest.mark.parametrize(
@@ -351,6 +364,9 @@ def test_suite_mode_starts_without_a_signing_key_or_redis(monkeypatch: pytest.Mo
         ({"DATA_KEY": None, "ALLOW_EPHEMERAL_KEYS": "true"}, "DATA_KEY"),
         ({"OIDC_CLIENT_SECRET_SIA": None}, "OIDC_CLIENT_SECRET_SIA"),
         ({"APP_ORIGIN_SHOP": None}, "APP_ORIGIN_SHOP"),
+        ({"SUITE_API_URL": None}, "SUITE_API_URL"),
+        ({"SERVICE_TOKEN_URL": None}, "SERVICE_TOKEN_URL"),
+        ({"SERVICE_SECRET": None}, "SERVICE_SECRET"),
         ({"APP_ORIGIN_SHOP": "shop.test"}, "APP_ORIGIN_SHOP must be an origin"),
         ({"APP_ORIGIN_SHOP": "https://shop.test/app"}, "APP_ORIGIN_SHOP must be an origin"),
     ],

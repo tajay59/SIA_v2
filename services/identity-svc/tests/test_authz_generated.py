@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from identity_svc.main import BASE
 
@@ -19,11 +20,21 @@ from .conftest import Ctx
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "authz"))
 from authz_cases import Case, cases_for, endpoints_for
 
+SPEC = yaml.safe_load(
+    (Path(__file__).resolve().parents[3] / "docs" / "api" / "identity.openapi.yaml").read_text(encoding="utf-8")
+)
+# Not served in this mode (404, test_suite_directory.py); their cases run in test_suite_contract.py.
+SUITE_ONLY = {
+    f"{method.upper()} {BASE}{path}"
+    for path, item in SPEC["paths"].items()
+    for method, op in item.items()
+    if isinstance(op, dict) and op.get("x-auth-mode") == "suite"
+}
 CASES = [
     c
     for ep, row in endpoints_for(BASE).items()
     for c in cases_for(ep, row)
-    if c.expect in (401, 403) and c.actor in ("anonymous", "user", "staff", "service")
+    if c.expect in (401, 403) and c.actor in ("anonymous", "user", "staff", "service") and ep not in SUITE_ONLY
 ]
 
 

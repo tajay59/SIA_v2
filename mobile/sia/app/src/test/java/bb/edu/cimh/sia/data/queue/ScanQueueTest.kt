@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
-private class FakeDao : ScanDao {
+internal class FakeDao : ScanDao {
     val rows = linkedMapOf<Long, QueuedScan>()
     private var nextId = 1L
     private val flow = MutableStateFlow<List<QueuedScan>>(emptyList())

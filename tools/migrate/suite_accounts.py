@@ -15,6 +15,9 @@ every file format of that exchange, so a change in the importer is a change in o
                    "status": "active",
                    "profile": {"country": "BB" | null, "department": "..." | null, "phone": null}}]}
 
+   `profile` goes only there: the sign-in service keeps these three, so the converted entries (`accounts.json`)
+   do not carry them.
+
    `org.id` is the organisation reference: the id this tool derives from the organisation's name (stable
    between runs), or the sign-in service's own id when an admin confirmed that the organisation already
    exists there (file 4).
@@ -71,6 +74,7 @@ STAFF_ORG_NAME = "CIMH"
 # of their own, because the importer refuses a client in a staff organisation.
 CIMH_CLIENTS_NAME = "CIMH (customers)"
 SYSTEM_ACTOR = "svc:migrate"
+PROFILE_FIELDS = ("country", "department", "phone")  # the sign-in service's; handed over in the import file
 
 
 class SuiteMigrationError(Exception):
@@ -173,7 +177,7 @@ def build_import(
                 "roles": roles,
                 "org": {"id": inputs.confirmed.get(ref, ref), "name": orgs[ref]["name"], "kind": kind},
                 "status": "active",
-                "profile": {"country": a.get("country"), "department": a.get("department"), "phone": a.get("phone")},
+                "profile": {f: a.get(f) for f in PROFILE_FIELDS},
             }
         )
     if problems:
@@ -337,6 +341,8 @@ def apply_map(
             put(a, "id", "accounts.id", hard=True)
             if apply:
                 a["organisationId"] = org_of(a.get("organisationId"))
+                for f in PROFILE_FIELDS:
+                    a.pop(f, None)
         for m in cols["misc"]:
             if m.get("kind") == "emailLists":
                 for name, members in m.items():

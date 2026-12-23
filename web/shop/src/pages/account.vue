@@ -14,6 +14,7 @@ import {
   countryName,
   MAX_ADDRESSES,
   PasswordField,
+  PROFILE_UNREAD_TEXT,
   suiteMode,
   useProfile,
   useThemeMode,
@@ -26,7 +27,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 definePage({ meta: { guard: 'auth', title: 'Your account' } })
 
-// Suite mode: email, password, two-step verification and sessions are kept by the sign-in service.
+// Suite mode: name, contact details, email, password, two-step verification and sessions are kept by the sign-in service.
 const suite = suiteMode()
 const p = useProfile('/')
 const {
@@ -35,6 +36,7 @@ const {
   details,
   detailsForm,
   detailsDirty,
+  profileUnread,
   saving,
   errors,
   fill,
@@ -151,6 +153,7 @@ const oneLine = (a: (typeof addresses.value)[number]) =>
 const detailsLine = computed(() => {
   const a = account.value
   if (!a) return ''
+  if (profileUnread.value) return PROFILE_UNREAD_TEXT
   return [a.phone, a.department, a.country ? countryName(a.country) : null].filter(Boolean).join(' · ') || 'No phone, department or country yet'
 })
 </script>
@@ -204,12 +207,12 @@ const detailsLine = computed(() => {
           </div>
           <v-btn
             variant="outlined"
-            :prepend-icon="open === 'details' ? undefined : mdiPencilOutline"
+            :prepend-icon="open === 'details' || suite ? undefined : mdiPencilOutline"
             :aria-expanded="open === 'details'"
             aria-controls="details-form"
             @click="toggle('details')"
           >
-            {{ open === 'details' ? 'Close' : 'Edit' }}
+            {{ open === 'details' ? 'Close' : suite ? 'View' : 'Edit' }}
           </v-btn>
         </div>
         <div v-if="open === 'details'" id="details-form" class="row-body">
@@ -219,12 +222,22 @@ const detailsLine = computed(() => {
               <v-text-field v-else v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
               <v-text-field v-if="suite" :model-value="details.lastname" label="Last name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
               <v-text-field v-else v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
-              <v-text-field v-model="details.phone" label="Phone (optional)" type="tel" autocomplete="tel" :error-messages="errors.phone" />
-              <v-text-field v-model="details.department" label="Department (optional)" :error-messages="errors.department" />
-              <v-autocomplete v-model="details.country" label="Country" :items="countries()" autocomplete="country" :rules="[rule(countrySchema)]" />
+              <template v-if="suite && !profileUnread">
+                <v-text-field :model-value="details.phone || 'Not given'" label="Phone" readonly hint="Change it on the CIMH sign-in page" persistent-hint />
+                <v-text-field :model-value="details.department || 'Not given'" label="Department" readonly hint="Change it on the CIMH sign-in page" persistent-hint />
+                <v-text-field :model-value="countryName(details.country) || 'Not given'" label="Country" readonly hint="Change it on the CIMH sign-in page" persistent-hint />
+              </template>
+              <template v-else-if="!suite">
+                <v-text-field v-model="details.phone" label="Phone (optional)" type="tel" autocomplete="tel" :error-messages="errors.phone" />
+                <v-text-field v-model="details.department" label="Department (optional)" :error-messages="errors.department" />
+                <v-autocomplete v-model="details.country" label="Country" :items="countries()" autocomplete="country" :rules="[rule(countrySchema)]" />
+              </template>
               <v-text-field :model-value="organisation" label="Organisation" readonly hint="An administrator changes it" persistent-hint />
             </div>
-            <div class="row-actions">
+            <div v-if="suite" class="row-actions">
+              <v-btn variant="outlined" :href="accountUrl()">Change details</v-btn>
+            </div>
+            <div v-else class="row-actions">
               <v-btn variant="text" @click="cancelDetails">Cancel</v-btn>
               <v-btn type="submit" color="primary" variant="flat" :loading="saving" :disabled="!detailsDirty">Save details</v-btn>
             </div>

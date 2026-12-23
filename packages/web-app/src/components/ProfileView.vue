@@ -10,7 +10,7 @@ import { formatDate } from '@cimh/web-ui'
 import { accountUrl, suiteMode } from '../auth-mode'
 import { useAppName } from '../bootstrap'
 import { countries, countryName } from '../countries'
-import { useProfile } from '../profile'
+import { PROFILE_UNREAD_TEXT, useProfile } from '../profile'
 import { useThemeMode } from '../theme-mode'
 import { country as countrySchema, email as emailSchema, name as nameSchema, password as passwordSchema, rule } from '../validation'
 import AddressDialog from './AddressDialog.vue'
@@ -22,13 +22,14 @@ import VerifyForm from './VerifyForm.vue'
 const props = defineProps<{ afterLogout: string; showAddresses?: boolean }>()
 const { dark } = useThemeMode()
 const sia = useAppName() === 'sia'
-// Suite mode: email, password, two-step verification and sessions are kept by the sign-in service.
+// Suite mode: name, contact details, email, password, two-step verification and sessions are kept by the sign-in service.
 const suite = suiteMode()
 const {
   session,
   account,
   details,
   detailsForm,
+  profileUnread,
   saving,
   errors,
   saveDetails,
@@ -93,13 +94,22 @@ const {
             <v-text-field v-else v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
             <v-text-field v-if="suite" :model-value="details.lastname" label="Last name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
             <v-text-field v-else v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
-            <v-text-field v-model="details.phone" label="Phone (optional)" type="tel" autocomplete="tel" :error-messages="errors.phone" />
-            <v-text-field v-model="details.department" label="Department (optional)" :error-messages="errors.department" />
-            <v-autocomplete v-model="details.country" label="Country" :items="countries()" autocomplete="country" :rules="[rule(countrySchema)]" />
+            <template v-if="suite && !profileUnread">
+              <v-text-field :model-value="details.phone || 'Not given'" label="Phone" readonly hint="Change it on the CIMH sign-in page" persistent-hint />
+              <v-text-field :model-value="details.department || 'Not given'" label="Department" readonly hint="Change it on the CIMH sign-in page" persistent-hint />
+              <v-text-field :model-value="countryName(details.country) || 'Not given'" label="Country" readonly hint="Change it on the CIMH sign-in page" persistent-hint />
+            </template>
+            <template v-else-if="!suite">
+              <v-text-field v-model="details.phone" label="Phone (optional)" type="tel" autocomplete="tel" :error-messages="errors.phone" />
+              <v-text-field v-model="details.department" label="Department (optional)" :error-messages="errors.department" />
+              <v-autocomplete v-model="details.country" label="Country" :items="countries()" autocomplete="country" :rules="[rule(countrySchema)]" />
+            </template>
             <v-text-field :model-value="organisation" label="Organisation" readonly hint="Contact an administrator to change it" persistent-hint />
           </div>
+          <p v-if="profileUnread" class="t-body muted" role="status">{{ PROFILE_UNREAD_TEXT }}</p>
           <div class="row-end">
-            <v-btn type="submit" color="primary" class="m3" :loading="saving">Save details</v-btn>
+            <v-btn v-if="suite" variant="outlined" class="m3" :href="accountUrl()">Change details</v-btn>
+            <v-btn v-else type="submit" color="primary" class="m3" :loading="saving">Save details</v-btn>
           </div>
         </v-form>
     </ProfileSection>

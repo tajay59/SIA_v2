@@ -12,7 +12,8 @@ info:
     browser's cookie: the browser holds a random handle, never a token, and the gateway asks
     `GET /internal/session` for the access token on every API call. An operation marked `x-auth-mode: own` or
     `x-auth-mode: suite` is served in that mode only and answers 404 in the other. In suite mode the sign-in
-    service owns registration, codes, passwords, MFA, suspension and roles, so those operations are `own` only.
+    service owns registration, codes, passwords, MFA, suspension, roles and organisations, so those operations
+    are `own` only; sign-ups are decided through `/admin/registrations`.
 servers:
   - url: /api/identity/v1
 security:
@@ -194,6 +195,10 @@ paths:
         application knows, or an erased account), `account_conflict` (another directory entry holds the email
         address), `unavailable` (the sign-in service did not answer), `signin_failed` (anything else).
         A request whose state is unknown, used, expired or from another browser is answered 400.
+
+        A sign-in that SIA Mobile started (`/auth/mobile/start`) sets no cookie: the browser is sent to the
+        app's own link (`MOBILE_APP_LINK`, a setting) with `state` = what the app sent and either `code`, a
+        one-time code for `/auth/mobile/exchange`, or `error` with one of the codes above.
       security: []
       parameters:
         - { name: state, in: query, required: false, schema: { type: string } }
@@ -202,13 +207,112 @@ paths:
         - { name: error, in: query, required: false, schema: { type: string } }
       responses:
         '302':
-          description: Into the app (signed in), or to the app's `/login?error=<code>`
+          description: Into the app (signed in), to the app's `/login?error=<code>`, or to SIA Mobile's link
           headers:
             Location: { schema: { type: string } }
         '400':
           description: 'SIGNIN_FAILED: not a sign-in this browser started (unknown, used or expired state)'
           content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
+
+  /auth/mobile/start:
+    get:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: SIA Mobile starts a sign-in (opened in the phone's browser, not an API call)
+      description: |
+        As `GET /auth/login?app=sia`, for the Android app: the person signs in at the suite's sign-in service in
+        the system browser, and `/auth/callback` returns to the app's own link with a one-time code. The app
+        gives the S256 challenge of a PKCE verifier it keeps (RFC 7636) and a random `state` that comes back
+        unchanged. Where the browser returns to is a setting (`MOBILE_APP_LINK`), never part of the request;
+        without that setting every `/auth/mobile/` operation answers 404. Rate limited like the sign-in.
+      security: []
+      parameters:
+        - { name: code_challenge, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, enum: [S256] } }
+        - { name: state, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' } }
+      responses:
+        '302':
+          description: To the sign-in service
+          headers:
+            Location: { schema: { type: string } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '503': { $ref: './common.yaml#/components/responses/Unavailable' }
+
+  /auth/mobile/exchange:
+    post:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: SIA Mobile trades its one-time code for a session handle
+      description: |
+        The code lives 60 seconds and works once; it is bound to the challenge given at the start, and a wrong
+        verifier uses it up. The handle is sent as `Authorization: Bearer` on every API call; the gateway
+        replaces it with the access token. It is not a token, and it works only as Bearer and only for SIA (the
+        handle in a browser's cookie does not work as Bearer). It lasts just under 7 days from the sign-in
+        whatever the use, and there is no refresh: a 401 means sign in again. Rate limited like the sign-in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, codeVerifier]
+              properties:
+                code: { type: string, pattern: '^[A-Za-z0-9_-]{20,128}$' }
+                codeVerifier: { type: string, pattern: '^[A-Za-z0-9._~-]{43,128}$' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionHandle, expiresAt]
+                properties:
+                  sessionHandle: { type: string }
+                  expiresAt: { $ref: './common.yaml#/components/schemas/Timestamp' }
+        '400':
+          description: 'SIGNIN_FAILED: unknown, used or expired code, or a wrong verifier (not said which)'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
+        '429': { $ref: './common.yaml#/components/responses/TooManyRequests' }
+
+  /auth/mobile/sign-out:
+    post:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: SIA Mobile signs out
+      description: |
+        Ends the phone's session. The handle is in the body because the gateway drops `Authorization` on every
+        `/auth/` route. Answers 200 whether or not there was such a session. The app then opens `redirectTo`, the
+        sign-in service's own sign-out page, in the browser, so that the next person on the phone is asked who
+        they are.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sessionHandle]
+              properties:
+                sessionHandle: { type: string, pattern: '^[A-Za-z0-9_-]{20,128}$' }
+      responses:
+        '200':
+          description: Signed out here; open `redirectTo` in the browser
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirectTo]
+                properties:
+                  redirectTo: { type: string, format: uri }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
 
   /auth/logout:
     post:
@@ -359,6 +463,10 @@ paths:
     get:
       tags: [me]
       summary: Current account
+      description: |
+        `AUTH_MODE=suite`: `country`, `department` and `phone` are read from the sign-in service, which keeps
+        them (a change there shows here within about a minute). When they cannot be read the answer is still
+        200, with the three null and `profileUnavailable: true`.
       responses:
         '200':
           description: Own account
@@ -368,6 +476,10 @@ paths:
     patch:
       tags: [me]
       summary: Update own profile
+      description: |
+        `AUTH_MODE=suite`: `firstname`, `lastname`, `country`, `department` and `phone` are changed in the
+        sign-in service. Sending one of them here, null included, is 422 `VALIDATION_FAILED` with
+        `errors[].field` = its name, and nothing is changed. An address's own `country` is not affected.
       parameters:
         - { $ref: './common.yaml#/components/parameters/IfMatch' }
         - { $ref: './common.yaml#/components/parameters/CsrfToken' }
@@ -447,7 +559,7 @@ paths:
         `sections` (order-svc: requests, quotes and files, P5). Audited as `privacy.exported`.
 
         `AUTH_MODE=suite`: the bundle is this application's data only. The account view leaves out the sign-in
-        state (`mfaEnabled`, `verifiedAt`); name, email, role and organisation are the copy taken at the last
+        state (`mfaEnabled`, `verifiedAt`) and the contact details (`country`, `department`, `phone`); name, email, role and organisation are the copy taken at the last
         sign-in; `heldElsewhere.signInService` lists what the sign-in service holds instead.
       responses:
         '200':
@@ -570,6 +682,7 @@ paths:
     get:
       tags: [admin-accounts]
       summary: Get an account (staff, admin)
+      description: '`AUTH_MODE=suite`: `country`, `department` and `phone` as in `GET /me`, `profileUnavailable` included.'
       responses:
         '200':
           description: Account
@@ -580,6 +693,7 @@ paths:
   /admin/accounts/{accountId}/approve:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Approve a PENDING_APPROVAL account (admin)
       parameters:
@@ -598,11 +712,13 @@ paths:
       responses:
         '200': { description: ACTIVE, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
         '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /admin/accounts/{accountId}/deny:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Deny a PENDING_APPROVAL account (admin; reason required)
       parameters:
@@ -615,10 +731,12 @@ paths:
             schema: { $ref: '#/components/schemas/ReasonBody' }
       responses:
         '200': { description: REJECTED, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /admin/accounts/bulk-decision:
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Approve or deny several pending accounts (admin)
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
@@ -661,6 +779,108 @@ paths:
                         accountId: { type: string }
                         ok: { type: boolean }
                         error: { $ref: './common.yaml#/components/schemas/Problem' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+
+  /admin/registrations:
+    get:
+      x-auth-mode: suite
+      tags: [admin-accounts]
+      summary: List the sign-ups of SHOP and SIA that wait for a decision (admin)
+      description: |
+        The suite's sign-in service keeps the sign-ups; this is its list for the calling admin, oldest first. That
+        service caps it and has no cursor, so there is no paging: more show once these are decided. 403
+        `APPROVER_NOT_ALLOWED` when that service does not let the caller decide, 503 when it does not answer.
+      responses:
+        '200':
+          description: Sign-ups waiting
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Registration' } }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+
+  /admin/registrations/{registrationId}/approve:
+    parameters: [ { $ref: '#/components/parameters/RegistrationId' } ]
+    post:
+      x-auth-mode: suite
+      tags: [admin-accounts]
+      summary: Approve a sign-up (admin)
+      description: |
+        Give exactly one of `organisationId` and `newOrganisationName`. The caller is recorded as the approver
+        (from the token; the body cannot name one). The sign-in service activates the account and mails the person.
+
+        Errors: 403 `APPROVER_NOT_ALLOWED`; 404 `REGISTRATION_NOT_PENDING` (unknown, or decided already); 409
+        `DUPLICATE` (the sign-in service has an organisation with this name); 422 `VALIDATION_FAILED` (also an
+        organisation that is not on record here, inactive or merged); 503 `DECISION_UNCONFIRMED`: the sign-in
+        service gave no answer, so the decision **may or may not have been made**: read the list again first.
+      parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                organisationId: { type: string, minLength: 1, maxLength: 100, description: An active organisation on record }
+                newOrganisationName: { type: string, maxLength: 200, description: 'Name of an organisation to create in the sign-in service, and on record here' }
+                role: { type: string, enum: [user, staff], description: 'user = SHOP customer; staff = SIA staff. Administrators are made in the sign-in service only' }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, organisationId]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [ACTIVE] }
+                  organisationId: { type: [string, 'null'] }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
+        '503':
+          description: 'DECISION_UNCONFIRMED: no answer from the sign-in service; the decision may or may not have been made'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
+
+  /admin/registrations/{registrationId}/reject:
+    parameters: [ { $ref: '#/components/parameters/RegistrationId' } ]
+    post:
+      x-auth-mode: suite
+      tags: [admin-accounts]
+      summary: Reject a sign-up (admin; reason required)
+      description: |
+        The sign-in service mails the person the reason. Errors as for approve (no 409).
+      parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [REJECTED] }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
+        '503':
+          description: 'DECISION_UNCONFIRMED: no answer from the sign-in service; the decision may or may not have been made'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
 
   /admin/accounts/{accountId}/suspend:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
@@ -759,6 +979,7 @@ paths:
                     properties:
                       items: { type: array, items: { $ref: '#/components/schemas/Organisation' } }
     post:
+      x-auth-mode: own
       tags: [organisations]
       summary: Create an organisation (admin)
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
@@ -767,6 +988,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/OrganisationInput' } } }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Organisation' } } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /organisations/{organisationId}:
@@ -795,6 +1017,7 @@ paths:
     parameters:
       - { name: organisationId, in: path, required: true, description: The duplicate to merge away, schema: { type: string } }
     post:
+      x-auth-mode: own
       tags: [organisations]
       summary: Merge a duplicate organisation into another (admin)
       description: Moves member accounts and future request visibility to the target; the source gets mergedInto and active=false.
@@ -806,6 +1029,7 @@ paths:
             schema: { type: object, required: [targetId], properties: { targetId: { type: string } } }
       responses:
         '200': { description: Merged, content: { application/json: { schema: { $ref: '#/components/schemas/Organisation' } } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /audit:
@@ -908,7 +1132,8 @@ paths:
           token is still valid it is returned instead.
 
         A session handle sent as `Authorization: Bearer` is a native app's (no cookie, so no Origin or CSRF
-        check); only sessions created for such a client answer to it.
+        check); only sessions created for such a client (`/auth/mobile/exchange`) answer to it, and such a
+        handle does not work in a cookie.
       security: []
       parameters:
         - { name: X-Session-App, in: header, required: true, schema: { type: string, enum: [shop, sia] } }
@@ -988,6 +1213,12 @@ components:
       in: path
       required: true
       schema: { type: string }
+    RegistrationId:
+      name: registrationId
+      in: path
+      required: true
+      description: The account id the sign-in service gave the sign-up (a UUID)
+      schema: { type: string }
   schemas:
     OAuthError:
       type: object
@@ -1045,6 +1276,21 @@ components:
         organisationText: { type: [string, 'null'] }
         createdAt: { $ref: './common.yaml#/components/schemas/Timestamp' }
         erasureRequestedAt: { type: [string, 'null'], format: date-time, description: Set by POST /me/erasure-request }
+    Registration:
+      type: object
+      description: '`AUTH_MODE=suite`: a sign-up that waits in the sign-in service. Not an account here before the first sign-in'
+      required: [id, firstname, lastname, email]
+      properties:
+        id: { type: string }
+        firstname: { type: string }
+        lastname: { type: string }
+        email: { type: string, format: email }
+        organisationText: { type: [string, 'null'], description: As the person typed it }
+        country: { type: [string, 'null'] }
+        department: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        app: { type: [string, 'null'], enum: [stores, sia, null], description: Where the person signed up }
+        createdAt: { type: [string, 'null'], format: date-time }
     PersonalDataExport:
       type: object
       required: [generatedAt, subjectId, sections]
@@ -1095,6 +1341,11 @@ components:
             phone: { type: [string, 'null'] }
             department: { type: [string, 'null'] }
             country: { type: [string, 'null'] }
+            profileUnavailable:
+              type: boolean
+              description: >-
+                `AUTH_MODE=suite` only. True: `phone`, `department` and `country` could not be read from the sign-in
+                service (null = unknown). False: null = never given
             addresses: { type: array, items: { $ref: './common.yaml#/components/schemas/ShippingAddress' } }
             image: { type: [string, 'null'] }
             defaults:

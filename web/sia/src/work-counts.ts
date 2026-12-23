@@ -6,7 +6,7 @@
  *  - verify: ACCEPTED (signed agreement uploaded; staff verify it when raising purchase orders)
  *  - fulfil: APPROVED, PICKING (Pro Bono) and PURCHASING (paid); each request counted once
  */
-import { call, identity, inventory, orders, useSession } from '@cimh/web-app'
+import { call, identity, inventory, orders, pendingSignUps, suiteMode, useSession } from '@cimh/web-app'
 import { reactive, ref } from 'vue'
 
 export type CountKey = 'new' | 'quoting' | 'quoted' | 'verify' | 'fulfil' | 'payment' | 'low' | 'approvals'
@@ -74,6 +74,7 @@ export function useWorkCounts() {
     }
     if (session.isAdmin)
       jobs.approvals = async () => {
+        if (suiteMode()) return (await pendingSignUps()).items.length
         const r = await call(
           () => identity.GET('/admin/accounts', { params: { query: { status: 'PENDING_APPROVAL', limit: PAGE } } }),
         )

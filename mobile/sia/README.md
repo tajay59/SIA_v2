@@ -8,6 +8,7 @@ legacy app (`com.google.stockinventoryapp`, kept in `AndroidStudioProjects/Stock
 | Screen / part | State |
 |---|---|
 | M-01 Login | Email + password; admins with MFA get a code step; customers see "This app is for CIMH staff"; admins without MFA are sent to SIA web to set it up |
+| M-01 in a suite build | One "Sign in" button: the browser opens, the person signs in with their CIMH account, the browser returns to the app. See "Two ways to sign in" |
 | Session | Access token in memory; refresh token sealed with an AES-256-GCM key in the Android Keystore, no backups; rotated on every refresh; single-flight refresh on 401 (`RefreshAuthenticator`) |
 | App lock (TR-SEC-11) | Locks after 5 min without a touch; unlock with screen lock or strong biometric; no screen lock on the device → signed out |
 | Certificate pinning (TR-SEC-11) | `res/xml/network_security_config.xml`: HTTPS only; `hashiz.store` and `cimh.edu.bb` pinned to ISRG Root X1, X2 and Root YE; pin set expires 2027-12-31 (renew each release) |
@@ -57,6 +58,39 @@ The emulator needs a screen lock for the app lock: `adb shell locksettings set-p
 test: `adb shell svc wifi disable; adb shell svc data disable`, scan, then enable both again. `adb shell input text`
 types slowly on the emulator and its Enter can overtake the code: wait until the field shows the whole code before
 sending Enter.
+
+## Two ways to sign in
+Chosen when the app is built, with Gradle properties (`-P...` or `~/.gradle/gradle.properties`; never committed):
+
+| Property | Default | Meaning |
+|---|---|---|
+| `siaAuthMode` | `own` | `own`: email and password in the app (dev, CI, staging), as described above. `suite`: the suite's sign-in service, in the browser |
+| `siaApiBase` | `https://sia.example` | `suite` only: the one address of every service (the gateway's SIA site) |
+| `siaAppLinkHost` | `sia.example` | `suite` only: the host of the App Link `https://<host>/app/signed-in` |
+
+```bash
+./gradlew assembleRelease -PsiaAuthMode=suite -PsiaApiBase=https://<SIA host> -PsiaAppLinkHost=<SIA host>
+```
+
+**Suite mode** (`data/SuiteSession.kt`). The app makes a PKCE verifier and a state, stores them sealed (Android may
+end the app while the browser is open) and opens `/auth/mobile/start` in the system browser (a Custom Tab where there
+is one, never a WebView). The browser comes back through the App Link (`SignInReturnActivity`) with a one-time code;
+the app trades code + verifier for a session handle, keeps it where the refresh token is kept in own mode (Keystore
+key, AES-GCM) and sends it as `Authorization: Bearer`. There is no refresh: a sign-in lasts a week, then a 401 brings
+back the sign-in screen. Queued scans stay and go out when the same account signs in again; another account's stay
+hidden and unsent. Log out also opens the sign-in service's sign-out page, because the browser would otherwise sign
+the same person in again without asking.
+
+**Before a suite build works on a phone:**
+1. The real host for both properties, and the same address in identity-svc's `MOBILE_APP_LINK`.
+2. The upload key (below), and `assetlinks.json` made from `deploy/gateway/assetlinks.example.json` with the SHA-256
+   fingerprint of the certificate that signs the installed APK, served at
+   `https://<host>/.well-known/assetlinks.json` (see `deploy/gateway/README.md`). Phones must reach it over HTTPS with
+   a publicly trusted certificate when the app is installed. A debug build has another id (`bb.edu.cimh.sia.debug`)
+   and key: it needs an entry of its own on a test host.
+3. The host's domain in `res/xml/network_security_config.xml`, with its pins, if it is not under one listed there.
+4. A check on a phone: `adb shell pm get-app-links bb.edu.cimh.sia` must say `verified`. Without that the browser
+   shows "Go back to SIA Mobile" instead of returning.
 
 ## Release
 `assembleRelease` is minified (R8). It talks to staging-lite (`https://sia.hashiz.store`, demo production) until

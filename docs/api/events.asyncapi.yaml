@@ -317,7 +317,7 @@ components:
                     properties: { reason: { type: string } }
     userSuspended:
       name: user.suspended
-      description: Consumers must stop acting for this user; identity has already revoked sessions.
+      description: Consumers must stop acting for this user; identity has already revoked sessions. Behind the suite's sign-in service it means the account was disabled or removed there; for a removed one user.deleted follows at the 90-day purge.
       payload: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { properties: { payload: { $ref: '#/components/schemas/UserRef' } } } ] }
     userPasswordResetRequested:
       name: user.password_reset_requested
@@ -349,6 +349,7 @@ components:
                       newEmail: { type: string }
     userReactivated:
       name: user.reactivated
+      description: The user may act again. Behind the suite's sign-in service also sent when a suspended person signs in.
       payload: { allOf: [ { $ref: '#/components/schemas/Envelope' }, { properties: { payload: { $ref: '#/components/schemas/UserRef' } } } ] }
     userRoleChanged:
       name: user.role_changed

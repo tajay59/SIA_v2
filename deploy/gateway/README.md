@@ -25,7 +25,15 @@ The image (`Dockerfile`, built by CI on `main`) holds both web builds and these 
   - The check's answers: 401 → 401 `SESSION_ENDED`, 403 → 403 `CSRF_FAILED`, 502/503/504 → 503
     `SESSION_UNAVAILABLE` with `Retry-After`, anything else → 500 (a 400 means this gateway is set up wrongly).
   - `/api/identity/v1/auth/*` never runs the check, so a browser holding the cookie of an ended session can
-    sign in again. `login` and `callback` are rate limited (`GATEWAY_SIGNIN_RATE`).
+    sign in again. `login`, `callback`, `mobile/start` and `mobile/exchange` are rate limited
+    (`GATEWAY_SIGNIN_RATE`).
+  - SIA Mobile sends its session handle as `Authorization: Bearer`. The handle goes to the session check only;
+    the service gets the check's token, as for a browser. On `/auth/` routes the header is dropped.
+  - The App Link of SIA Mobile, on the SIA port only: `/app/signed-in` (a sign-in returns to the app there; set
+    identity-svc's `MOBILE_APP_LINK` to `https://<SIA's host>/app/signed-in`) and
+    `/.well-known/assetlinks.json`, served from a file mounted at `/srv/app-links/assetlinks.json` (404 without
+    it). Make it from `assetlinks.example.json` with the SHA-256 fingerprint of the app's signing certificate
+    (`keytool -list -v -keystore <key>.jks`, or `apksigner verify --print-certs <apk>`).
   - `/api/identity/v1/auth/backchannel-logout` is answered only for `GATEWAY_BACKCHANNEL_ALLOW`.
   - `/health` is identity-svc's readiness, so a host without a working session service fails the load
     balancer's check.

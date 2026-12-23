@@ -20,6 +20,7 @@ import json
 import secrets
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, unquote_plus, urlencode, urlsplit
@@ -73,6 +74,10 @@ class StandInProvider:
         self.refresh_gate: asyncio.Event | None = None  # when set, a refresh grant waits for it
         self.down = False  # the provider does not answer at all
         self.token_error: tuple[int, str] | None = None  # answer every grant with this OAuth error
+        # The internal API (sign-ups, users), when a test attaches one, and the client allowed to call it.
+        self.internal: Callable[[httpx.Request], httpx.Response] | None = None
+        self.service_client: tuple[str, str] | None = None
+        self.service_token = secrets.token_urlsafe(16)
         self.omit_iss = False
         self.tamper: dict[str, Any] = {}  # overrides for the next ID token's claims
 
@@ -198,7 +203,13 @@ class StandInProvider:
         if path == "/jwks.json":
             return httpx.Response(200, json=self.mint.jwks())
         if path == "/token" and request.method == "POST":
+            if self.internal is not None and b"grant_type=client_credentials" in request.content:
+                return self._service_grant(request)
             return await self._token(request)
+        if self.internal is not None and path.startswith("/internal/"):
+            if request.headers.get("authorization") != f"Bearer {self.service_token}":
+                return httpx.Response(401, json={"detail": "Invalid token."})
+            return self.internal(request)
         return httpx.Response(404, json={"error": "not_found"})
 
     def discovery(self) -> dict[str, Any]:
@@ -212,6 +223,13 @@ class StandInProvider:
             "code_challenge_methods_supported": ["S256"],
             "backchannel_logout_supported": True,
         }
+
+    def _service_grant(self, request: httpx.Request) -> httpx.Response:
+        basic = request.headers.get("authorization", "").removeprefix("Basic ")
+        client_id, _, secret = base64.b64decode(basic).decode().partition(":")
+        if (unquote_plus(client_id), unquote_plus(secret)) != self.service_client:
+            return self._error("invalid_client", 401)
+        return httpx.Response(200, json={"access_token": self.service_token, "expires_in": 900})
 
     def _client(self, request: httpx.Request) -> Client | None:
         scheme, _, value = request.headers.get("authorization", "").partition(" ")

@@ -48,7 +48,8 @@ to change if the importer differs.
    the import file was made with (it stops otherwise), into an empty output folder (a stopped run writes nothing,
    so files of an earlier run would still be there). Every account id (accounts, requests and carts, units,
    history, email lists, picks) becomes the map's `sub` and every organisation id its `org_id`; accounts are
-   directory entries with no password field. **It stops (exit 3, nothing written)** if an account or organisation
+   directory entries with no password field and without country, department and phone (the sign-in service keeps
+   those; `suite-import.json` hands them over as `profile`). **It stops (exit 3, nothing written)** if an account or organisation
    the data refers to is missing from the map, listing ids and counts per field. A duplicate-email account's
    references go to the account that was kept. Ids that are no account of the export (old free text) are kept
    and counted (`suite.unknownAccountReferences`). Organisations nobody belongs to get no record.

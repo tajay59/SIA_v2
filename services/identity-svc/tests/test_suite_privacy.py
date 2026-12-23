@@ -105,7 +105,7 @@ def test_the_export_holds_this_applications_data_and_says_what_is_elsewhere(suit
     suite.sign_in("shop", person())
     h = me(suite)
     patched = api(suite).patch(
-        suite.url("/me"), headers={**h, "If-Match": str(account(suite)["version"])}, json={"phone": "+1 246 555 0100"}
+        suite.url("/me"), headers={**h, "If-Match": str(account(suite)["version"])}, json={"image": "file-1"}
     )
     assert patched.status_code == 200, patched.text
 
@@ -115,7 +115,7 @@ def test_the_export_holds_this_applications_data_and_says_what_is_elsewhere(suit
     assert body["subjectId"] == SUB
     acc = body["sections"]["identity"]["account"]
     # This application's own data, and its copy of the name and email.
-    assert acc["phone"] == "+1 246 555 0100"
+    assert acc["image"] == "file-1"
     assert acc["email"] == EMAIL
     # Sign-in state is not held here, so it is not reported as if it were.
     assert "mfaEnabled" not in acc

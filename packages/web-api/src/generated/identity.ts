@@ -319,6 +319,10 @@ export interface paths {
          *     application knows, or an erased account), `account_conflict` (another directory entry holds the email
          *     address), `unavailable` (the sign-in service did not answer), `signin_failed` (anything else).
          *     A request whose state is unknown, used, expired or from another browser is answered 400.
+         *
+         *     A sign-in that SIA Mobile started (`/auth/mobile/start`) sets no cookie: the browser is sent to the
+         *     app's own link (`MOBILE_APP_LINK`, a setting) with `state` = what the app sent and either `code`, a
+         *     one-time code for `/auth/mobile/exchange`, or `error` with one of the codes above.
          */
         get: {
             parameters: {
@@ -334,7 +338,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Into the app (signed in), or to the app's `/login?error=<code>` */
+                /** @description Into the app (signed in), to the app's `/login?error=<code>`, or to SIA Mobile's link */
                 302: {
                     headers: {
                         Location?: string;
@@ -356,6 +360,172 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mobile/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * SIA Mobile starts a sign-in (opened in the phone's browser, not an API call)
+         * @description As `GET /auth/login?app=sia`, for the Android app: the person signs in at the suite's sign-in service in
+         *     the system browser, and `/auth/callback` returns to the app's own link with a one-time code. The app
+         *     gives the S256 challenge of a PKCE verifier it keeps (RFC 7636) and a random `state` that comes back
+         *     unchanged. Where the browser returns to is a setting (`MOBILE_APP_LINK`), never part of the request;
+         *     without that setting every `/auth/mobile/` operation answers 404. Rate limited like the sign-in.
+         */
+        get: {
+            parameters: {
+                query: {
+                    code_challenge: string;
+                    code_challenge_method: "S256";
+                    state: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description To the sign-in service */
+                302: {
+                    headers: {
+                        Location?: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["NotFound"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mobile/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SIA Mobile trades its one-time code for a session handle
+         * @description The code lives 60 seconds and works once; it is bound to the challenge given at the start, and a wrong
+         *     verifier uses it up. The handle is sent as `Authorization: Bearer` on every API call; the gateway
+         *     replaces it with the access token. It is not a token, and it works only as Bearer and only for SIA (the
+         *     handle in a browser's cookie does not work as Bearer). It lasts just under 7 days from the sign-in
+         *     whatever the use, and there is no refresh: a 401 means sign in again. Rate limited like the sign-in.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        code: string;
+                        codeVerifier: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Signed in */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            sessionHandle: string;
+                            expiresAt: components["schemas"]["Timestamp"];
+                        };
+                    };
+                };
+                /** @description SIGNIN_FAILED: unknown, used or expired code, or a wrong verifier (not said which) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["Unprocessable"];
+                429: components["responses"]["TooManyRequests"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mobile/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SIA Mobile signs out
+         * @description Ends the phone's session. The handle is in the body because the gateway drops `Authorization` on every
+         *     `/auth/` route. Answers 200 whether or not there was such a session. The app then opens `redirectTo`, the
+         *     sign-in service's own sign-out page, in the browser, so that the next person on the phone is asked who
+         *     they are.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        sessionHandle: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Signed out here; open `redirectTo` in the browser */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uri */
+                            redirectTo: string;
+                        };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["Unprocessable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -704,7 +874,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Current account */
+        /**
+         * Current account
+         * @description `AUTH_MODE=suite`: `country`, `department` and `phone` are read from the sign-in service, which keeps
+         *     them (a change there shows here within about a minute). When they cannot be read the answer is still
+         *     200, with the three null and `profileUnavailable: true`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -732,7 +907,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update own profile */
+        /**
+         * Update own profile
+         * @description `AUTH_MODE=suite`: `firstname`, `lastname`, `country`, `department` and `phone` are changed in the
+         *     sign-in service. Sending one of them here, null included, is 422 `VALIDATION_FAILED` with
+         *     `errors[].field` = its name, and nothing is changed. An address's own `country` is not affected.
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -883,7 +1063,7 @@ export interface paths {
          *     `sections` (order-svc: requests, quotes and files, P5). Audited as `privacy.exported`.
          *
          *     `AUTH_MODE=suite`: the bundle is this application's data only. The account view leaves out the sign-in
-         *     state (`mfaEnabled`, `verifiedAt`); name, email, role and organisation are the copy taken at the last
+         *     state (`mfaEnabled`, `verifiedAt`) and the contact details (`country`, `department`, `phone`); name, email, role and organisation are the copy taken at the last
          *     sign-in; `heldElsewhere.signInService` lists what the sign-in service holds instead.
          */
         get: {
@@ -1152,7 +1332,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get an account (staff, admin) */
+        /**
+         * Get an account (staff, admin)
+         * @description `AUTH_MODE=suite`: `country`, `department` and `phone` as in `GET /me`, `profileUnavailable` included.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -1231,6 +1414,7 @@ export interface paths {
                     };
                 };
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1281,6 +1465,7 @@ export interface paths {
                         "application/json": components["schemas"]["Account"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1339,6 +1524,206 @@ export interface paths {
                                 error?: components["schemas"]["Problem"];
                             }[];
                         };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sign-ups of SHOP and SIA that wait for a decision (admin)
+         * @description The suite's sign-in service keeps the sign-ups; this is its list for the calling admin, oldest first. That
+         *     service caps it and has no cursor, so there is no paging: more show once these are decided. 403
+         *     `APPROVER_NOT_ALLOWED` when that service does not let the caller decide, 503 when it does not answer.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sign-ups waiting */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["Registration"][];
+                        };
+                    };
+                };
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registrations/{registrationId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                registrationId: components["parameters"]["RegistrationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a sign-up (admin)
+         * @description Give exactly one of `organisationId` and `newOrganisationName`. The caller is recorded as the approver
+         *     (from the token; the body cannot name one). The sign-in service activates the account and mails the person.
+         *
+         *     Errors: 403 `APPROVER_NOT_ALLOWED`; 404 `REGISTRATION_NOT_PENDING` (unknown, or decided already); 409
+         *     `DUPLICATE` (the sign-in service has an organisation with this name); 422 `VALIDATION_FAILED` (also an
+         *     organisation that is not on record here, inactive or merged); 503 `DECISION_UNCONFIRMED`: the sign-in
+         *     service gave no answer, so the decision **may or may not have been made**: read the list again first.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated POST/PUT/PATCH/DELETE (double-submit value from the `csrf_token` cookie). */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+                };
+                path: {
+                    /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                    registrationId: components["parameters"]["RegistrationId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description An active organisation on record */
+                        organisationId?: string;
+                        /** @description Name of an organisation to create in the sign-in service, and on record here */
+                        newOrganisationName?: string;
+                        /**
+                         * @description user = SHOP customer; staff = SIA staff. Administrators are made in the sign-in service only
+                         * @enum {string}
+                         */
+                        role: "user" | "staff";
+                    };
+                };
+            };
+            responses: {
+                /** @description Approved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "ACTIVE";
+                            organisationId: string | null;
+                        };
+                    };
+                };
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                /** @description DECISION_UNCONFIRMED: no answer from the sign-in service; the decision may or may not have been made */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registrations/{registrationId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                registrationId: components["parameters"]["RegistrationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a sign-up (admin; reason required)
+         * @description The sign-in service mails the person the reason. Errors as for approve (no 409).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated POST/PUT/PATCH/DELETE (double-submit value from the `csrf_token` cookie). */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+                };
+                path: {
+                    /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                    registrationId: components["parameters"]["RegistrationId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReasonBody"];
+                };
+            };
+            responses: {
+                /** @description Rejected */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "REJECTED";
+                        };
+                    };
+                };
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["Unprocessable"];
+                /** @description DECISION_UNCONFIRMED: no answer from the sign-in service; the decision may or may not have been made */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
             };
@@ -1617,6 +2002,7 @@ export interface paths {
                         "application/json": components["schemas"]["Organisation"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1745,6 +2131,7 @@ export interface paths {
                         "application/json": components["schemas"]["Organisation"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1916,7 +2303,8 @@ export interface paths {
          *       token is still valid it is returned instead.
          *
          *     A session handle sent as `Authorization: Bearer` is a native app's (no cookie, so no Origin or CSRF
-         *     check); only sessions created for such a client answer to it.
+         *     check); only sessions created for such a client (`/auth/mobile/exchange`) answer to it, and such a
+         *     handle does not work in a cookie.
          */
         get: {
             parameters: {
@@ -2205,6 +2593,26 @@ export interface components {
              */
             erasureRequestedAt?: string | null;
         };
+        /** @description `AUTH_MODE=suite`: a sign-up that waits in the sign-in service. Not an account here before the first sign-in */
+        Registration: {
+            id: string;
+            firstname: string;
+            lastname: string;
+            /** Format: email */
+            email: string;
+            /** @description As the person typed it */
+            organisationText?: string | null;
+            country?: string | null;
+            department?: string | null;
+            phone?: string | null;
+            /**
+             * @description Where the person signed up
+             * @enum {string|null}
+             */
+            app?: "stores" | "sia" | null;
+            /** Format: date-time */
+            createdAt?: string | null;
+        };
         PersonalDataExport: {
             /** Format: date-time */
             generatedAt: string;
@@ -2241,6 +2649,8 @@ export interface components {
             phone?: string | null;
             department?: string | null;
             country?: string | null;
+            /** @description `AUTH_MODE=suite` only. True: `phone`, `department` and `country` could not be read from the sign-in service (null = unknown). False: null = never given */
+            profileUnavailable?: boolean;
             addresses?: components["schemas"]["ShippingAddress"][];
             image?: string | null;
             defaults?: {
@@ -2430,6 +2840,8 @@ export interface components {
     };
     parameters: {
         AccountId: string;
+        /** @description The account id the sign-in service gave the sign-up (a UUID) */
+        RegistrationId: string;
         /** @description Required for cookie-authenticated POST/PUT/PATCH/DELETE (double-submit value from the `csrf_token` cookie). */
         CsrfToken: string;
         /** @description The resource `version` the client last saw (as `"<int>"`). Mismatch returns 409. */

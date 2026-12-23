@@ -4,7 +4,7 @@
  * Left: "Waiting for approval" (oldest 5) and "Asked to be deleted" (all open requests), each row opens the
  * account. Right: the admin pages with one line each. Staff see the read-only parts (accounts, organisations).
  */
-import { type AccountSummary, call, identity, useSession } from '@cimh/web-app'
+import { type AccountSummary, call, identity, pendingSignUps, suiteMode, useSession } from '@cimh/web-app'
 import { formatAge } from '@cimh/web-ui'
 import {
   mdiAccountCheckOutline,
@@ -22,6 +22,8 @@ import { pinLeaving } from '../../list-motion'
 
 definePage({ meta: { guard: 'staff', title: 'Admin', ownHeading: true } })
 const session = useSession()
+// Suite mode: sign-ups wait in the sign-in service and have no account here to open; their rows go to A-16.
+const suite = suiteMode()
 
 type Box = { items: AccountSummary[]; more: boolean; loaded: boolean; failed: boolean }
 const pending = ref<Box>({ items: [], more: false, loaded: false, failed: false })
@@ -36,8 +38,18 @@ async function fill(box: typeof pending, query: Record<string, unknown>, limit: 
     box.value = { ...box.value, loaded: true, failed: true }
   }
 }
+async function fillSignUps() {
+  pending.value.failed = false
+  try {
+    const { items } = await pendingSignUps()
+    pending.value = { items: items.slice(0, 5), more: items.length > 5, loaded: true, failed: false }
+  } catch {
+    pending.value = { ...pending.value, loaded: true, failed: true }
+  }
+}
 function load() {
-  if (session.isAdmin) void fill(pending, { status: 'PENDING_APPROVAL' }, 5)
+  if (session.isAdmin && suite) void fillSignUps()
+  else if (session.isAdmin) void fill(pending, { status: 'PENDING_APPROVAL' }, 5)
   void fill(erasure, { erasureRequested: true }, 20)
 }
 onMounted(load)
@@ -81,7 +93,7 @@ const tools = computed(() =>
           <p v-else-if="pending.failed" class="t-body muted">Couldn't load. <button type="button" class="console-retry" @click="load">Retry</button></p>
           <TransitionGroup v-else tag="ul" name="nrow" appear class="list" @before-leave="pinLeaving">
             <li v-for="(a, i) in pending.items" :key="a.id" :style="{ '--i': i }">
-              <router-link :to="`/admin/accounts?open=${a.id}`" class="item">
+              <router-link :to="suite ? '/admin/approvals' : `/admin/accounts?open=${a.id}`" class="item">
                 <span class="who"><span class="nm">{{ nameOf(a) }}</span><span class="sub">{{ a.organisationText || 'No organisation given' }} · {{ a.email }}</span></span>
                 <span class="wait" :class="{ late: overdue(a) }">
                   <v-icon v-if="overdue(a)" :icon="mdiAlertOutline" size="16" /><template v-if="overdue(a)">Overdue · </template>

@@ -90,7 +90,13 @@ SCHEMAS = {
             "returnTo": STRING,
             "createdAt": DATE,
             "expiresAt": DATE,
-        }
+        },
+        {"mobile": OBJECT},  # a sign-in SIA Mobile started: its PKCE challenge and its own state
+    ),
+    # SIA Mobile's one-time codes: `_id` is the SHA-256 of the code, `handleHash` the session it is for. Used
+    # once, within 60 seconds. TTL index on expiresAt.
+    "mobile_codes": document(
+        {"_id": ID, "challenge": ID, "handleHash": ID, "createdAt": DATE, "expiresAt": DATE},
     ),
     # Shared state of every replica (py-common `shared_state`); written only with SHARED_STATE=mongo.
     locks_collection("identity"): LOCK_SCHEMA,

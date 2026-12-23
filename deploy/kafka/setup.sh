@@ -6,6 +6,8 @@
 #        PARTITIONS, RETRY_PARTITIONS, MIN_ISR: see create-topics.sh (unset = this cluster's values)
 #        IDEMPOTENT_WRITE_ACL (true): false leaves out the cluster-level IdempotentWrite grant, which
 #        Kafka 3.0 and later no longer need (a producer with Write on a topic may be idempotent)
+#        ACCOUNT_EVENTS_TOPIC (unset): the sign-in service's audit topic, when it is on this cluster;
+#        identity may then read it (AUTH_MODE=suite, identity_svc.account_events)
 set -euo pipefail
 B=${BOOTSTRAP:-kafka1:9094,kafka2:9094,kafka3:9094}
 S=${SECRETS_DIR:-/run/secrets}
@@ -65,6 +67,10 @@ produce document document.events audit.events
 produce notification notify.outbound
 
 consume identity identity identity.user.events audit.events
+# Another service's topic: read only, and no .retry/.dlq of it (`consume` would grant writes there).
+if [ -n "${ACCOUNT_EVENTS_TOPIC:-}" ]; then
+  acl --allow-principal User:identity --operation Read --operation Describe --topic "$ACCOUNT_EVENTS_TOPIC"
+fi
 consume catalog catalog identity.user.events media.results inventory.stock.events
 consume inventory inventory order.events catalog.product.events
 consume order order inventory.stock.events catalog.product.events document.events identity.user.events

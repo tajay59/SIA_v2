@@ -7,6 +7,17 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// How the app signs people in: `own` (password login in the app: dev, CI, staging; the default) or `suite` (the
+// suite's sign-in service, in the browser). With `suite` the next two name the deployment. Set with
+// -PsiaAuthMode=... or in ~/.gradle/gradle.properties; nothing deployment-specific is committed.
+fun setting(name: String, default: String): String = providers.gradleProperty(name).getOrElse(default)
+val authMode = setting("siaAuthMode", "own")
+require(authMode in setOf("own", "suite")) { "siaAuthMode must be own or suite, not '$authMode'" }
+val suite = authMode == "suite"
+val suiteApiBase = setting("siaApiBase", "https://sia.example").trimEnd('/')
+val appLinkHost = setting("siaAppLinkHost", "sia.example")
+val appLinkPath = "/app/signed-in" // the gateway answers it; identity-svc's MOBILE_APP_LINK ends in it
+
 android {
     namespace = "bb.edu.cimh.sia"
     compileSdk = 37
@@ -22,8 +33,17 @@ android {
         // Staging-lite; production gets its own value when CIMH IT has the DNS name (INFRASTRUCTURE §10).
         // Behind nginx every service shares the host (`/api/<service>/v1`).
         for (service in listOf("IDENTITY", "CATALOG", "INVENTORY", "ORDERS")) {
-            buildConfigField("String", "${service}_BASE", "\"https://sia.hashiz.store\"")
+            val base = if (suite) suiteApiBase else "https://sia.hashiz.store"
+            buildConfigField("String", "${service}_BASE", "\"$base\"")
         }
+        buildConfigField("String", "AUTH_MODE", "\"$authMode\"")
+        buildConfigField("String", "APP_LINK_HOST", "\"$appLinkHost\"")
+        buildConfigField("String", "APP_LINK_PATH", "\"$appLinkPath\"")
+        manifestPlaceholders += mapOf(
+            "suiteSignIn" to suite.toString(),
+            "appLinkHost" to appLinkHost,
+            "appLinkPath" to appLinkPath,
+        )
     }
 
     // Release signing (upload key): from `keystore.properties` next to settings.gradle.kts (git-ignored) or from
@@ -47,8 +67,11 @@ android {
     buildTypes {
         debug {
             // The emulator reaches the dev stack on the host, one port per service (CLAUDE.md); cleartext only in debug.
-            mapOf("IDENTITY" to 18001, "CATALOG" to 18002, "INVENTORY" to 18004, "ORDERS" to 18005).forEach { (service, port) ->
-                buildConfigField("String", "${service}_BASE", "\"http://10.0.2.2:$port\"")
+            // A suite build talks to the deployment's one host instead (the services are behind its gateway).
+            if (!suite) {
+                mapOf("IDENTITY" to 18001, "CATALOG" to 18002, "INVENTORY" to 18004, "ORDERS" to 18005).forEach { (service, port) ->
+                    buildConfigField("String", "${service}_BASE", "\"http://10.0.2.2:$port\"")
+                }
             }
             applicationIdSuffix = ".debug"
         }

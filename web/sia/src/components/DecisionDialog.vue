@@ -3,6 +3,8 @@
  * A-16 approve / deny one or several pending accounts (J-08).
  * Approve: link an organisation (suggested from the email domain or the organisation text; or create one)
  * and pick a role. Deny: a reason (emailed to the user). Several accounts → POST bulk-decision (207).
+ * Suite mode: one sign-up at a time, decided in the sign-in service (web-app `registrations.ts`). A new organisation
+ * is a name only, nobody is made an administrator, and no answer means "look again", never "nothing was saved".
  *
  * Laid out on the dialog system (golden ratio, base.css): a plain head split φ : 1 (who, then the organisation
  * they gave), then one section per decision (Organisation, Role / Reason) with 17.8 px heads over hairlines, and a
@@ -16,15 +18,20 @@
 import {
   type AccountSummary,
   ApiError,
+  approveSignUp,
   call,
   checkForm,
   countries,
+  decisionProblem,
   identity,
   ifMatch,
   type Organisation,
   reason as reasonSchema,
+  rejectSignUp,
   type Role,
   rule,
+  suiteMode,
+  usableOrganisation,
   useNotify,
 } from '@cimh/web-app'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
@@ -37,6 +44,7 @@ const props = defineProps<{ accounts: AccountSummary[]; decision: 'approve' | 'd
 const emit = defineEmits<{ done: [okIds: string[]] }>()
 const notify = useNotify()
 const { xs } = useDisplay()
+const suite = suiteMode()
 
 const formRef = ref()
 const org = ref<Organisation | null>(null)
@@ -84,7 +92,7 @@ const ORG_MODES = [
 const ROLES = [
   { value: 'user' as Role, title: 'Customer' },
   { value: 'staff' as Role, title: 'Staff' },
-  { value: 'admin' as Role, title: 'Administrator' },
+  ...(suite ? [] : [{ value: 'admin' as Role, title: 'Administrator' }]),
 ]
 const ROLE_HINTS: Record<Role, string> = {
   user: 'Requests items in SHOP for their organisation.',
@@ -92,17 +100,19 @@ const ROLE_HINTS: Record<Role, string> = {
   admin: 'Everything in SIA, accounts and settings included. Sets up MFA at first sign-in.',
 }
 
+const few = suite ? 5 : 1
+const pick = (items: Organisation[]) => (suite ? usableOrganisation(items) : items[0])
 async function suggest(a: AccountSummary) {
   suggested.value = null
   suggestedBy.value = null
   looking.value = true
   try {
-    const byDomain = await call(() => identity.GET('/organisations', { params: { query: { emailDomain: domain(a.email), limit: 1 } } }))
-    let match = byDomain.items[0]
+    const byDomain = await call(() => identity.GET('/organisations', { params: { query: { emailDomain: domain(a.email), limit: few } } }))
+    let match = pick(byDomain.items)
     let by: 'domain' | 'name' = 'domain'
     if (!match && a.organisationText) {
-      const byName = await call(() => identity.GET('/organisations', { params: { query: { q: a.organisationText ?? '', limit: 1 } } }))
-      match = byName.items[0]
+      const byName = await call(() => identity.GET('/organisations', { params: { query: { q: a.organisationText ?? '', limit: few } } }))
+      match = pick(byName.items)
       by = 'name'
     }
     suggested.value = match ?? null
@@ -157,8 +167,32 @@ async function organisationId(): Promise<string> {
   return created.id
 }
 
+async function decideSignUp(a: AccountSummary) {
+  busy.value = true
+  try {
+    if (props.decision === 'deny') await rejectSignUp(a.id, reason.value)
+    else await approveSignUp(a.id, !createNew.value && org.value ? { id: org.value.id } : { newName: newOrg.name }, role.value === 'staff' ? 'staff' : 'user')
+    notify.toast(`${fullName(a).trim()} ${props.decision === 'approve' ? 'approved' : 'denied'}`, 'success')
+    emit('done', [a.id])
+    open.value = false
+  } catch (e) {
+    const problem = decisionProblem(e)
+    if (!problem) return notify.report(e)
+    notify.toast(problem.text, 'warning', { timeout: 12000 })
+    if (!problem.reload) return
+    emit('done', [])
+    open.value = false
+  } finally {
+    busy.value = false
+  }
+}
+
 async function submit() {
   if (busy.value || !(await checkForm(formRef.value))) return
+  if (suite) {
+    if (single.value) await decideSignUp(single.value)
+    return
+  }
   busy.value = true
   failures.value = []
   try {
@@ -348,11 +382,12 @@ const footNote = computed(() => {
                     </div>
                     <div v-else key="new" class="pane">
                       <v-text-field v-model="newOrg.name" name="orgName" label="Organisation name" hide-details="auto" :rules="[(v: string) => !!v.trim() || 'Required']" />
-                      <div class="pair">
+                      <div v-if="!suite" class="pair">
                         <v-autocomplete v-model="newOrg.country" label="Country" hide-details :items="countries()" />
                         <v-select v-model="newOrg.type" label="Type" hide-details :items="ORG_TYPES" />
                       </div>
                       <v-text-field
+                        v-if="!suite"
                         v-model="newOrg.domain"
                         label="Email domain (optional)"
                         hide-details="auto"

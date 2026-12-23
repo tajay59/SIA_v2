@@ -32,18 +32,19 @@ sealed interface LoginResult {
  * rotated on every use; a reused one ends every session of the user server-side). Refreshes are single-flight:
  * concurrent 401s wait for one refresh and then all use the new token.
  */
-class SessionManager(private val api: IdentityApi, private val store: TokenStore) {
+class SessionManager(private val api: IdentityApi, private val store: TokenStore) : UserSession {
     private val _state = MutableStateFlow<SessionState>(SessionState.Unknown)
-    val state: StateFlow<SessionState> = _state.asStateFlow()
+    override val state: StateFlow<SessionState> = _state.asStateFlow()
 
     @Volatile
     var accessToken: String? = null
         private set
+    override val bearer: String? get() = accessToken
 
     private val mutex = Mutex()
 
     /** App start: resume the stored session, or show the login screen. */
-    suspend fun restore() {
+    override suspend fun restore() {
         if (store.load() == null) {
             _state.value = SessionState.SignedOut
             return
@@ -98,7 +99,7 @@ class SessionManager(private val api: IdentityApi, private val store: TokenStore
      * For background work (the scan queue): true when calls can be made as the signed-in user. In a process the
      * worker started, the stored session is restored first; a signed-out app stays signed out (no state change).
      */
-    suspend fun ensureAccessToken(): Boolean {
+    override suspend fun ensureAccessToken(): Boolean {
         if (accessToken != null) return true
         when (state.value) {
             SessionState.Unknown -> restore()
@@ -108,10 +109,11 @@ class SessionManager(private val api: IdentityApi, private val store: TokenStore
         return accessToken != null
     }
 
-    suspend fun logout() {
+    override suspend fun logout(): String? {
         val access = accessToken
         end(SessionState.SignedOut)
         if (access != null) runCatching { api.logout(access) }
+        return null
     }
 
     private sealed interface RefreshOutcome {
