@@ -57,10 +57,13 @@ mongo_local < mongo/init-replset.js
 # object on stdin (never written inside the container, never in argv); first run uses the localhost exception.
 {
   printf 'const SECRETS = {'
-  for f in mongo_root mongo_svc_identity mongo_svc_catalog mongo_svc_inventory mongo_svc_order mongo_svc_backup mongo_admin_ops; do
+  for f in mongo_root mongo_svc_identity mongo_svc_catalog mongo_svc_inventory mongo_svc_order mongo_svc_schema mongo_svc_backup mongo_admin_ops; do
     printf '%s: %s, ' "$f" "$(python3 -c 'import json, sys; print(json.dumps(open(sys.argv[1]).read().strip()))' "$SEC/$f")"
   done
   printf '};\n'
+  # Who keeps the schema (roles.js): with `external` the service accounts lose their schema rights.
+  case "${MONGO_SCHEMA:-self}" in self|external) ;; *) echo "MONGO_SCHEMA must be self or external" >&2; exit 1 ;; esac
+  printf 'const SCHEMA_MODE = "%s";\n' "${MONGO_SCHEMA:-self}"
   cat mongo/roles.js
 } | mongo_local
 $C exec -T mongo1 mongosh --quiet --tls --tlsCAFile /run/secrets/ca.pem --host sia-host.cimh.local \

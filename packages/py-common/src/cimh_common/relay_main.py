@@ -5,6 +5,7 @@
 Environment:
     MONGO_URL[_FILE], MONGO_DB (default inventory)
     REDIS_URL[_FILE]                     leader lock: only one relay per service publishes
+    MONGO_SCHEMA                   self (default) | external: check the schema at start, refuse on a mismatch
     SHARED_STATE                   redis (default) | mongo: the lock is kept in the collection
                                    `locks_<RELAY_NAME>` instead, and REDIS_URL is not needed
     KAFKA_BOOTSTRAP                e.g. kafka1:9092,kafka2:9092,kafka3:9092
@@ -30,6 +31,7 @@ from .consume_loop import kafka_security, producer_options
 from .locks import LeaderLock
 from .logging import configure_logging
 from .outbox import OutboxRelay, topic_by_prefix
+from .schema_step import check_at_start
 from .settings import env_secret
 from .shared_state import lock_factory
 
@@ -89,6 +91,7 @@ async def main() -> None:
     configure_logging(f"outbox-relay-{name}", os.environ.get("LOG_LEVEL", "INFO"))
     topics = topic_by_prefix(parse_topics(os.environ["RELAY_TOPICS"]))
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
+    await check_at_start(db, name)  # MONGO_SCHEMA=external: refuse to start on a mismatch
     make_lock = lock_factory(name, db=db)
     names = [c.strip() for c in os.environ["RELAY_COLLECTIONS"].split(",") if c.strip()]
     collections = [db[n] for n in names]

@@ -14,6 +14,17 @@ x-hardening: &hardening
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
+# The schema step, to try by hand (profile `schema`; the default flow never starts it, and the dev services
+# keep MONGO_SCHEMA=self, so they build their own schema as before):
+#   docker compose -f deploy/compose.dev.yml --profile schema run --rm stores-schema-order [--check]
+x-schema: &schema
+  <<: *hardening
+  profiles: [schema]
+  restart: "no"
+  environment: { MONGO_URL: "mongodb://mongo:27017/?replicaSet=rs0" }
+  depends_on: { mongo: { condition: service_healthy } }
+  mem_limit: 256m
+
 services:
   mongo:
     image: mongo:8.0.30
@@ -482,6 +493,30 @@ services:
       redis: { condition: service_healthy }
     mem_limit: 512m
     healthcheck: { disable: true }
+
+  stores-schema-identity:
+    <<: *schema
+    image: cimh/identity-svc:dev
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "identity"]
+    command: []
+
+  stores-schema-catalog:
+    <<: *schema
+    image: cimh/catalog-svc:dev
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "catalog"]
+    command: []
+
+  stores-schema-inventory:
+    <<: *schema
+    image: cimh/inventory-svc:dev
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "inventory"]
+    command: []
+
+  stores-schema-order:
+    <<: *schema
+    image: cimh/order-svc:dev
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "order"]
+    command: []
 
   prometheus:
     image: prom/prometheus:v3.1.0

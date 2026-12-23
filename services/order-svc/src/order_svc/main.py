@@ -14,6 +14,7 @@ from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_ve
 from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.schema_step import check_at_start
 from cimh_common.shared_state import idempotency_store
 
 from . import upgrade
@@ -86,19 +87,24 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
-        await store.ensure_indexes()
-        await upgrade.view_and_sign(store.orders)  # idempotent one-off (2026-11-17); remove after cut-over
-        await upgrade.shipments(store.orders)  # idempotent one-off (2026-11-19); remove after cut-over
+        # MONGO_SCHEMA=external: the schema step has built the schema and run the upgrades (dbschema.py);
+        # this process checks and changes nothing. `customer_names` below runs in both modes (it needs identity).
+        external = await check_at_start(db, "order")
+        if not external:
+            await store.ensure_indexes()
+            await upgrade.view_and_sign(store.orders)  # idempotent one-off (2026-11-17); remove after cut-over
+            await upgrade.shipments(store.orders)  # idempotent one-off (2026-11-19); remove after cut-over
         # idempotent one-off (2026-11-20); remove after cut-over. In the background: it asks identity once per
         # customer, and requests whose organisation has no name are asked again at every start, which held start-up
         # past gunicorn's boot timeout on the dev stack (hundreds of test accounts; the worker was killed).
         names = asyncio.create_task(upgrade.customer_names(store.orders, deps))
-        keys = asyncio.create_task(upgrade.name_keys(store.orders))  # idempotent one-off (2026-11-23), background
-        invoices = asyncio.create_task(upgrade.invoices(store.orders))  # idempotent one-off (2026-11-24), background
+        late: list[asyncio.Task[Any]] = [names]
+        if not external:
+            late.append(asyncio.create_task(upgrade.name_keys(store.orders)))  # one-off (2026-11-23), background
+            late.append(asyncio.create_task(upgrade.invoices(store.orders)))  # one-off (2026-11-24), background
         yield
-        names.cancel()
-        keys.cancel()
-        invoices.cancel()
+        for task in late:
+            task.cancel()
 
     app.router.lifespan_context = lifespan
     app.state.metrics.scrape_hooks.append(outbox_backlog_hook(app.state.metrics, {"orders": db["orders"]}))

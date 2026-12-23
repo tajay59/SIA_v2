@@ -14,6 +14,7 @@ from cimh_common.blobs import GRIDFS, BlobStore, ensure_bucket_indexes, file_sto
 from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.schema_step import check_at_start
 
 from .announcements import AnnouncementService, PushHub, redis_publisher
 from .announcements_api import admin as announcements_admin
@@ -93,11 +94,12 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
-        await store.ensure_indexes()
-        if files_in_db:
-            await ensure_bucket_indexes(db, "incoming")
-        if create_view:
-            await store.ensure_view()
+        if not await check_at_start(db, "catalog"):  # MONGO_SCHEMA=external: check, change nothing
+            await store.ensure_indexes()
+            if files_in_db:
+                await ensure_bucket_indexes(db, "incoming")
+            if create_view:
+                await store.ensure_view()
         yield
 
     app.router.lifespan_context = lifespan
@@ -163,6 +165,7 @@ def build_push_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
+        await check_at_start(db, "catalog")
         hub.start()
         try:
             yield

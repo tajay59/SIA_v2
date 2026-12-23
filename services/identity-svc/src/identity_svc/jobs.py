@@ -170,11 +170,13 @@ async def main(once: bool = False) -> None:
     from pymongo import AsyncMongoClient
 
     from cimh_common.logging import configure_logging
+    from cimh_common.schema_step import check_at_start
     from cimh_common.settings import env_secret
     from cimh_common.shared_state import lock_factory
 
     configure_logging("identity-jobs", os.environ.get("LOG_LEVEL", "INFO"))
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
+    await check_at_start(db, "identity")  # MONGO_SCHEMA=external: refuse to start on a mismatch
     jobs = Jobs(Store(db), JobSettings.from_env())
     if once:
         log.info("jobs done", extra=await jobs.run_all())

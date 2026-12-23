@@ -63,10 +63,12 @@ async def main() -> None:
     from cimh_common.consume_loop import kafka_security, producer_options, run_service_consumer
     from cimh_common.consumer import IdempotentConsumer
     from cimh_common.logging import configure_logging
+    from cimh_common.schema_step import check_at_start
     from cimh_common.settings import env_secret
 
     configure_logging("catalog-consumer", os.environ.get("LOG_LEVEL", "INFO"))
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
+    await check_at_start(db, "catalog")  # MONGO_SCHEMA=external: refuse to start on a mismatch
     redis: Any = redis_client(env_secret("REDIS_URL"))
     security = kafka_security(dict(os.environ))
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]

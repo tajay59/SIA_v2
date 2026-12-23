@@ -40,8 +40,26 @@ const FILES = {
   document: [...bucket("files_protected"), "files_meta"],
   media: [...bucket("files_incoming"), ...bucket("files_public")],
 };
-const RW = ["find", "insert", "update", "remove", "createIndex", "dropIndex", "listIndexes", "collStats",
-            "changeStream", "bypassDocumentValidation"];
+
+// Who keeps the schema (collections and validators, the view, indexes): MONGO_SCHEMA, as the services read it
+// (provision.sh passes it as SCHEMA_MODE; run by hand, it is taken from the environment).
+//   self (default)  each service builds its schema when it starts, so its role holds the schema rights too:
+//                   createIndex and dropIndex on its collections, createCollection, collMod and
+//                   listCollections on the database.
+//   external        the schema step (svc_schema, cimh_common/schema_step.py) is the only one that changes the
+//                   schema. A service role then holds data rights only; the services check at start, which
+//                   needs find on the step's record (stores_schema) and listIndexes on their own collections.
+// Changing the mode: run this script again with the new value (roles are updated in place), and with
+// `external` run the schema step before the services start.
+const MODE = typeof SCHEMA_MODE !== "undefined" ? SCHEMA_MODE : process.env.MONGO_SCHEMA || "self";
+if (!["self", "external"].includes(MODE)) throw new Error(`MONGO_SCHEMA must be self or external, not ${MODE}`);
+const EXTERNAL = MODE === "external";
+const SCHEMA_RECORD = "stores_schema";
+const DATA = ["find", "insert", "update", "remove", "listIndexes", "collStats", "changeStream",
+              "bypassDocumentValidation"];
+const INDEXES = ["createIndex", "dropIndex"];
+const DATABASE_SCHEMA = ["createCollection", "collMod", "listCollections"];
+const RW = EXTERNAL ? DATA : [...DATA, ...INDEXES];
 
 function upsertRole(name, privileges, roles) {
   if (admin.getRole(name)) admin.updateRole(name, { privileges, roles });
@@ -74,11 +92,29 @@ for (const [svc, colls] of Object.entries(OWN)) {
   for (const v of READ_ONLY_VIEWS[svc] || []) {
     privileges.push({ resource: { db: "inventory", collection: v }, actions: ["find"] });
   }
-  // createCollection / collMod for validators and listCollections for startup checks.
-  privileges.push({ resource: { db: "inventory", collection: "" }, actions: ["listCollections", "createCollection", "collMod"] });
+  // The schema step's record of what it applied, read at start in `external` mode.
+  privileges.push({ resource: { db: "inventory", collection: SCHEMA_RECORD }, actions: ["find"] });
+  // `self` only: createCollection / collMod for validators and the view, listCollections for the view check.
+  if (!EXTERNAL) privileges.push({ resource: { db: "inventory", collection: "" }, actions: DATABASE_SCHEMA });
   upsertRole(`svc_${svc}`, privileges, []);
   upsertUser(`svc_${svc}`, secret(`mongo_svc_${svc}`), [{ role: `svc_${svc}`, db: "admin" }]);
-  print(`user svc_${svc}: ${colls.join(", ")}`);
+  print(`user svc_${svc} (schema: ${MODE}): ${colls.join(", ")}`);
+}
+
+// The schema step: every schema right on the database, and no more data rights than its work needs (find and
+// update for the data upgrades, insert for its record). No remove, no dropCollection, no validation bypass.
+// Its password is only for the one-shot `stores-schema-*` containers, never for a running service.
+upsertRole("svc_schema", [{
+  resource: { db: "inventory", collection: "" },
+  actions: [...DATABASE_SCHEMA, ...INDEXES, "listIndexes", "find", "insert", "update"],
+}], []);
+let schemaPassword;
+try { schemaPassword = secret("mongo_svc_schema"); } catch (e) { schemaPassword = undefined; }
+if (schemaPassword) {
+  upsertUser("svc_schema", schemaPassword, [{ role: "svc_schema", db: "admin" }]);
+  print("user svc_schema: the schema step");
+} else {
+  print("no mongo_svc_schema secret: role svc_schema made, user left as it is (run make-secrets.sh)");
 }
 
 upsertUser("svc_backup", secret("mongo_svc_backup"), [{ role: "backup", db: "admin" }, { role: "clusterMonitor", db: "admin" }]);

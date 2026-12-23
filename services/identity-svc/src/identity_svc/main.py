@@ -12,6 +12,7 @@ from cimh_common.app import create_app
 from cimh_common.auth import JwksCache, TokenVerifier, auth_mode, redis_revocation_check
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.schema_step import check_at_start
 
 from . import security as sec
 from .api import router
@@ -97,7 +98,8 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
-        await store.ensure_indexes()
+        if not await check_at_start(db, "identity"):  # MONGO_SCHEMA=external: check, change nothing
+            await store.ensure_indexes()
         yield
 
     app.router.lifespan_context = lifespan

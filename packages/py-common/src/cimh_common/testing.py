@@ -64,6 +64,9 @@ class AsyncCollection:
     async def update_many(self, *a: Any, **kw: Any) -> Any:
         return self._c.update_many(*a, **kw)
 
+    async def replace_one(self, *a: Any, **kw: Any) -> Any:
+        return self._c.replace_one(*a, **kw)
+
     async def find_one_and_update(self, *a: Any, **kw: Any) -> Any:
         return self._c.find_one_and_update(*a, **kw)
 
@@ -104,6 +107,91 @@ class AsyncMongoMock:
 
     async def command(self, *a: Any, **kw: Any) -> dict[str, Any]:
         return {"ok": 1}
+
+
+class _SchemaCollection(AsyncCollection):
+    def __init__(self, coll: Any, db: SchemaMock) -> None:
+        super().__init__(coll)
+        self._db = db
+
+    async def create_index(self, keys: Any, **kw: Any) -> str:
+        from pymongo.errors import OperationFailure
+
+        from .schema_step import _key_list, index_name
+
+        pairs = _key_list(keys)
+        name = str(kw.get("name") or index_name(pairs))
+        text = [k for k, d in pairs if d == "text"]
+        doc: dict[str, Any] = {"v": 2, "key": {"_fts": "text", "_ftsx": 1} if text else dict(pairs), "name": name}
+        doc.update({k: v for k, v in kw.items() if k != "name"})
+        if text:
+            doc.setdefault("weights", dict.fromkeys(text, 1))
+        indexes = self._db.indexes.setdefault(self.name, {})
+        if name in indexes and indexes[name] != doc:
+            raise OperationFailure(f"index {name} exists with other options", code=86)
+        self._db.collections.setdefault(self.name, {"type": "collection", "options": {}})
+        if name not in indexes:
+            self._db.commands.append(f"createIndexes {self.name}.{name}")
+        indexes[name] = doc
+        return await super().create_index(keys, **kw)
+
+    async def drop_index(self, name: str) -> None:
+        del self._db.indexes[self.name][name]
+        self._db.commands.append(f"dropIndexes {self.name}.{name}")
+        self._c.drop_index(name)
+
+    async def list_indexes(self) -> _AsyncCursor:
+        found = [dict(i) for i in self._db.indexes.get(self.name, {}).values()]
+        if self.name in self._db.collections:
+            found.insert(0, {"v": 2, "key": {"_id": 1}, "name": "_id_"})
+        return _AsyncCursor(iter(found))
+
+
+class SchemaMock(AsyncMongoMock):
+    """`AsyncMongoMock` that also keeps what mongomock drops: collection options (validators, views) and the
+    full index definitions, for tests of the schema step and of `MONGO_SCHEMA=external`. It answers `create`,
+    `collMod`, `list_collections` and `list_indexes` the way the server does; it enforces no validator and no
+    privilege (the integration tests do that on a real MongoDB with authentication)."""
+
+    def __init__(self, name: str = "inventory") -> None:
+        super().__init__(name)
+        self.collections: dict[str, dict[str, Any]] = {}  # name -> {"type", "options"}
+        self.indexes: dict[str, dict[str, dict[str, Any]]] = {}
+        self.commands: list[str] = []  # every schema-changing command, in order
+
+    def __getitem__(self, name: str) -> _SchemaCollection:
+        return _SchemaCollection(self._db[name], self)
+
+    async def command(self, command: Any, value: Any = None, **kw: Any) -> dict[str, Any]:
+        from pymongo.errors import OperationFailure
+
+        if isinstance(command, dict):
+            (command, value), *rest = command.items()
+            kw = {**dict(rest), **kw}
+        if command not in ("create", "collMod"):
+            return {"ok": 1}
+        name = str(value)
+        if command == "create" and name in self.collections:
+            raise OperationFailure(f"collection {name} already exists", code=48)
+        if command == "collMod" and name not in self.collections:
+            raise OperationFailure(f"ns does not exist: {name}", code=26)
+        self.commands.append(f"{command} {name}")
+        kind = "view" if "viewOn" in kw else "collection"
+        old = self.collections.get(name, {}).get("options", {})
+        self.collections[name] = {"name": name, "type": kind, "options": {**old, **kw}}
+        return {"ok": 1}
+
+    async def create_collection(self, name: str, **kw: Any) -> Any:
+        await self.command("create", name, **kw)
+        return self[name]
+
+    async def list_collections(self, filter: dict[str, Any] | None = None) -> _AsyncCursor:
+        wanted = (filter or {}).get("name")
+        found = [{"name": n, **c} for n, c in self.collections.items() if wanted in (None, n)]
+        return _AsyncCursor(iter(found))
+
+    async def list_collection_names(self, filter: dict[str, Any] | None = None) -> list[str]:
+        return [c["name"] async for c in await self.list_collections(filter)]
 
 
 def service_tokens(transport: Any, service: str = "order", **kwargs: Any) -> Any:
