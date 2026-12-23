@@ -1,7 +1,7 @@
 """`AUTH_MODE=suite` against the contract and the authz matrix.
 
 - The generated negative authz cases (TEST_STRATEGY §5) with tokens of the suite's sign-in service, for every
-  operation this mode serves.
+  operation this mode serves; the operations of the other mode are 404 for everyone.
 - Schemathesis over every identity operation on the suite-mode app: no 5xx, and every answer is one the
   contract documents (the operations of the other mode answer 404).
 """
@@ -26,7 +26,7 @@ from hypothesis import HealthCheck, settings  # noqa: E402
 from schemathesis import checks  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "authz"))
-from authz_cases import Case, cases_for, endpoints_for  # noqa: E402
+from authz_cases import Case, service_cases  # noqa: E402
 
 CONTRACT = Path(__file__).resolve().parents[3] / "docs" / "api" / "identity.openapi.yaml"
 SPEC: dict[str, Any] = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
@@ -44,8 +44,6 @@ def operations(mode: str) -> set[str]:
 
 OWN_ONLY = operations("own")
 SUITE_ONLY = operations("suite")
-# Logout works from the session cookie in this mode (403 without the app's Origin, never 401): test_suite_logout.
-COOKIE_BASED = {f"POST {BASE}/auth/logout"}
 
 
 def _build() -> SuiteCtx:
@@ -84,15 +82,7 @@ def test_the_contract_marks_each_mode() -> None:
 
 # ------------------------------------------------------------------------------------------- authz matrix
 
-CASES = [
-    c
-    for ep, row in endpoints_for(BASE).items()
-    for c in cases_for(ep, row)
-    if c.expect in (401, 403)
-    and c.actor in ("anonymous", "user", "staff", "service")
-    and ep not in OWN_ONLY
-    and ep not in COOKIE_BASED
-]
+CASES = [c for c in service_cases(BASE, ("suite",)) if c.negative]
 
 
 def headers_for(actor: str) -> dict[str, str]:
@@ -104,7 +94,10 @@ def headers_for(actor: str) -> dict[str, str]:
 
 
 def test_generated_cases_exist() -> None:
-    assert len(CASES) > 25
+    assert len([c for c in CASES if c.expect != 404]) > 25
+    hidden = [c for c in CASES if c.expect == 404]
+    assert {c.endpoint for c in hidden} == OWN_ONLY
+    assert len(hidden) == 23 * 5
 
 
 @pytest.mark.req("TR-AUTH-5")
@@ -114,6 +107,8 @@ def test_negative_authz_with_the_sign_in_services_tokens(case: Case) -> None:
     path = re.sub(r"\{[^}]+\}", "X", path)
     r = CTX.browser("shop", new=True).request(method, path, headers={**headers_for(case.actor), "If-Match": "1"})
     assert r.status_code == case.expect, f"{case.id}: got {r.status_code} {r.text[:200]}"
+    if case.code:
+        assert r.json()["code"] == case.code
 
 
 # ------------------------------------------------------------------------------------------- schemathesis

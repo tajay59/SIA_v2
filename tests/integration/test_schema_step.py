@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from .conftest import _until
+from .conftest import MONGO_IMAGE, _until
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +54,7 @@ class Secured:
 def secured() -> Iterator[Secured]:
     from testcontainers.core.container import DockerContainer
 
-    c = DockerContainer("mongo:8.0.30").with_command("--auth --bind_ip_all").with_exposed_ports(27017)
+    c = DockerContainer(MONGO_IMAGE).with_command("--auth --bind_ip_all").with_exposed_ports(27017)
     c.start()
     try:
         ping = ["mongosh", "--quiet", "--eval", "db.runCommand({ping: 1}).ok"]
