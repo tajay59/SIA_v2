@@ -1,0 +1,99 @@
+# Gateway: one nginx per host, plain HTTP behind a TLS-ending load balancer (or on localhost in dev).
+#   8101  SHOP (pages, /api/, /media/, the announcement socket)
+#   8103  SIA  (the same, plus the staff-only inventory API)
+#   9201  /metrics/<service> for Prometheus (allow-listed)
+# Rendered by the nginx image at start: only ${GATEWAY_*} settings are replaced (see README.md here), nginx's
+# own $variables are left alone. Two settings choose included files:
+#   GATEWAY_AUTH_MODE   own | suite    (no default: nginx refuses to start without it)
+#   GATEWAY_FILE_STORE  local | gridfs
+# The address lists in /etc/nginx/gateway-lists/ are written by render-lists.sh before nginx starts.
+
+server_tokens off;
+client_max_body_size 1m;
+resolver ${GATEWAY_RESOLVER} valid=10s ipv6=off;
+resolver_timeout 2s;
+
+# Client address. X-Forwarded-For is believed only when the connection comes from a listed proxy; from anyone
+# else it is ignored and the peer address is the client. Services get the result as X-Real-IP (pen test F-05).
+include /etc/nginx/gateway-lists/trusted-proxies.inc;
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+
+# Matched on the peer address of the connection ($realip_remote_addr), never on X-Forwarded-For: a proxy
+# cannot vouch for these.
+geo $realip_remote_addr $peer_is_proxy { default 0; include /etc/nginx/gateway-lists/trusted-proxies-geo.inc; }
+geo $realip_remote_addr $peer_is_signin_service { default 0; include /etc/nginx/gateway-lists/backchannel-geo.inc; }
+geo $realip_remote_addr $peer_is_monitor { default 0; include /etc/nginx/gateway-lists/metrics-geo.inc; }
+
+# The scheme the browser used: a listed proxy may say https, nobody else.
+map "$peer_is_proxy:$http_x_forwarded_proto" $client_scheme { default $scheme; "1:https" https; }
+
+limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=auth:10m rate=5r/m;
+limit_req_zone $binary_remote_addr zone=signin:10m rate=${GATEWAY_SIGNIN_RATE};
+limit_req_status 429;
+limit_conn_zone $binary_remote_addr zone=perip:10m;
+limit_conn_status 429;
+
+# /internal/* is for services only. $uri is decoded and normalised, so /%69nternal/ and internal%2F are caught
+# (pen test F-02). The session check lives there too, so it answers 404 from outside.
+map $uri $is_internal { default 0; ~*^/api/[^/]+/v1/internal(/|$) 1; }
+
+# What a failed session check becomes (auth_request alone turns everything but 401 and 403 into 500).
+map $session_status $session_retry_after { default ""; ~50[234]$ 5; }
+
+# Compression for the web app files only, never /api/ (BREACH).
+gzip_vary on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_proxied any;
+gzip_types text/css application/javascript text/javascript application/json image/svg+xml font/ttf application/xml text/plain;
+
+# Public images served by catalog-svc (GATEWAY_FILE_STORE=gridfs); unused with `local`.
+proxy_cache_path /var/cache/nginx/media levels=1:2 keys_zone=media:10m max_size=${GATEWAY_MEDIA_CACHE_SIZE} inactive=7d use_temp_path=off;
+
+server {
+  listen 8101 default_server;
+  server_name _;
+  set $session_app shop;
+  root /srv/web/shop;
+  include /etc/nginx/conf.d/gateway/site.inc;
+}
+
+server {
+  listen 8103 default_server;
+  server_name _;
+  set $session_app sia;
+  root /srv/web/sia;
+  include /etc/nginx/conf.d/gateway/site.inc;
+}
+
+# Metrics: each service's /metrics under /metrics/<service>. A fixed table: the name never reaches proxy_pass.
+server {
+  listen 9201 default_server;
+  server_name _;
+  access_log off;
+  if ($peer_is_monitor = 0) { return 403; }
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Authorization "";
+  proxy_set_header Cookie "";
+  proxy_read_timeout 10s;
+
+  location = /metrics/identity     { set $up ${GATEWAY_UPSTREAM_IDENTITY};     proxy_pass http://$up/metrics; }
+  location = /metrics/catalog      { set $up ${GATEWAY_UPSTREAM_CATALOG};      proxy_pass http://$up/metrics; }
+  location = /metrics/catalog-push { set $up ${GATEWAY_UPSTREAM_PUSH};         proxy_pass http://$up/metrics; }
+  location = /metrics/inventory    { set $up ${GATEWAY_UPSTREAM_INVENTORY};    proxy_pass http://$up/metrics; }
+  location = /metrics/order        { set $up ${GATEWAY_UPSTREAM_ORDER};        proxy_pass http://$up/metrics; }
+  location = /metrics/document     { set $up ${GATEWAY_UPSTREAM_DOCUMENT};     proxy_pass http://$up/metrics; }
+  location = /metrics/notification { set $up ${GATEWAY_UPSTREAM_NOTIFICATION}; proxy_pass http://$up/metrics; }
+  location / { return 404; }
+}
+
+# The container's own health check (loopback only): says nginx runs, whatever the services do.
+server {
+  listen 127.0.0.1:8100;
+  access_log off;
+  location = /health { default_type application/json; return 200 '{"status":"ok"}'; }
+  location / { return 404; }
+}

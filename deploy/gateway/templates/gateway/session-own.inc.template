@@ -1,0 +1,2 @@
+# GATEWAY_AUTH_MODE=own (dev, CI): no session check. The browser holds the token itself and the request's own
+# Authorization header and cookies go to the service unchanged, as on the edge in deploy/nginx.

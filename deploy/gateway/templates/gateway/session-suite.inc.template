@@ -1,0 +1,9 @@
+# GATEWAY_AUTH_MODE=suite: included in every API location. The session service is asked first; its token
+# replaces whatever Authorization the client sent (empty for a visitor: the header is then not sent at all).
+auth_request /_session;
+auth_request_set $session_authorization $upstream_http_x_session_authorization;
+auth_request_set $session_status $upstream_status;
+proxy_set_header Authorization $session_authorization;
+error_page 401 = @session_ended;
+error_page 403 = @session_refused;
+error_page 500 = @session_failed;

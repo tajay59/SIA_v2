@@ -1,0 +1,22 @@
+# GATEWAY_FILE_STORE=local: files on the volume. Downloads come back from document-svc as X-Accel-Redirect.
+location /_protected/ {
+  internal;
+  alias /srv/sia-data/protected/;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control "private, no-store" always;
+}
+# Processed images (WebP from media-worker); unique names, so cached for 30 days.
+location /media/products/ {
+  alias /srv/sia-data/public/products/;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control "public, max-age=2592000, immutable" always;
+  types { image/webp webp; }
+  default_type application/octet-stream;
+}
+location /media/announcements/ {
+  alias /srv/sia-data/public/announcements/;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control "public, max-age=2592000, immutable" always;
+  types { image/webp webp; }
+  default_type application/octet-stream;
+}

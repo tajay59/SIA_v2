@@ -1,0 +1,88 @@
+# GATEWAY_AUTH_MODE=suite: the session check and the sign-in routes.
+
+# The session check. `internal`: 404 for any client; only auth_request gets here. The request's own headers go
+# along (cookies, Origin, X-CSRF-Token, a phone's bearer handle), never its body.
+location = /_session {
+  internal;
+  set $up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$up/api/identity/v1/internal/session;
+  proxy_pass_request_body off;
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Upgrade "";
+  proxy_set_header Content-Length "";
+  proxy_set_header Host $host;
+  proxy_set_header X-Session-App $session_app;
+  proxy_set_header X-Original-Method $request_method;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto $client_scheme;
+  # Above the session service's refresh lease (20 s), so a waiting call gets its answer.
+  proxy_read_timeout 25s;
+}
+
+# What the client sees when the check does not pass. A 401 does not clear cookies: the web app sends the
+# person to sign in again, and the sign-in routes below never run the check.
+location @session_ended {
+  default_type application/problem+json;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control no-store always;
+  return 401 '{"type":"${GATEWAY_ERROR_BASE}/session-ended","title":"Unauthorized","status":401,"traceId":"$request_id","code":"SESSION_ENDED","detail":"The session has ended; sign in again"}';
+}
+location @session_refused {
+  default_type application/problem+json;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control no-store always;
+  return 403 '{"type":"${GATEWAY_ERROR_BASE}/csrf-failed","title":"Forbidden","status":403,"traceId":"$request_id","code":"CSRF_FAILED","detail":"The request does not come from the application"}';
+}
+# 502, 503, 504 from the session service (it is down, or the sign-in service cannot be reached to renew the
+# token): 503, try again. Anything else (400: this gateway sent a wrong app name) is a fault here: 500.
+location @session_failed {
+  default_type application/problem+json;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control no-store always;
+  add_header Retry-After $session_retry_after always;
+  if ($session_retry_after) {
+    return 503 '{"type":"${GATEWAY_ERROR_BASE}/session-unavailable","title":"Service Unavailable","status":503,"traceId":"$request_id","code":"SESSION_UNAVAILABLE","detail":"Sign-in cannot be checked right now; try again shortly"}';
+  }
+  return 500 '{"type":"${GATEWAY_ERROR_BASE}/about-blank","title":"Internal Server Error","status":500,"traceId":"$request_id"}';
+}
+
+# Sign-in round trip. No session check on any /auth/ route: a browser still holding the cookie of an ended
+# session must be able to sign in again. The client's Authorization is dropped all the same.
+location ~ ^/api/identity/v1/auth/(login|callback)$ {
+  limit_req zone=signin burst=10 nodelay;
+  set $up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  proxy_set_header Authorization "";
+}
+# Back-channel logout: only the sign-in service's own addresses (GATEWAY_BACKCHANNEL_ALLOW), by peer address.
+location = /api/identity/v1/auth/backchannel-logout {
+  if ($peer_is_signin_service = 0) { return 403; }
+  limit_req zone=api burst=40 nodelay;
+  client_max_body_size 32k;
+  set $up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  proxy_set_header Authorization "";
+}
+# Logout works from the cookie itself (Origin and CSRF checked by the session service).
+location /api/identity/v1/auth/ {
+  limit_req zone=api burst=40 nodelay;
+  set $up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  proxy_set_header Authorization "";
+}
+# The load balancer's health check: a host whose session service is not ready must leave the pool.
+location = /health {
+  set $up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$up/health/ready;
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Authorization "";
+  proxy_set_header Cookie "";
+  proxy_connect_timeout 2s;
+  proxy_read_timeout 5s;
+}
