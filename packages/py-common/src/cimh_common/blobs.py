@@ -107,16 +107,21 @@ class LocalBlobs:
         os.replace(tmp, path)
 
     def _open(self, name: str) -> BinaryIO | None:
+        """The file, or None when there is none. A file that exists but cannot be read is an error, not a miss."""
+        path = self.path(name)
+        if not path.is_file():
+            return None
         try:
-            return open(self.path(name), "rb")
-        except (FileNotFoundError, IsADirectoryError, PermissionError):
+            return open(path, "rb")
+        except FileNotFoundError:  # removed a moment ago
             return None
 
     async def read(self, name: str) -> bytes | None:
-        try:
-            return self.path(name).read_bytes()
-        except (FileNotFoundError, IsADirectoryError, PermissionError):
+        fh = self._open(name)
+        if fh is None:
             return None
+        with fh:
+            return fh.read()
 
     async def info(self, name: str) -> BlobInfo | None:
         path = self.path(name)

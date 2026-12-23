@@ -7,7 +7,8 @@
 # FILE_STORE=gridfs (files in MongoDB, not on a volume): nothing is copied to /srv/sia-data. The source's
 # protected/ files are scanned where they are, then files_to_gridfs.py loads media/ into the GridFS buckets and
 # the files_meta collection. It needs MONGO_URL or MONGO_URL_FILE in the environment (an account that may write
-# those collections) and Python with pymongo (PYTHON, default python3); run it from a checkout of this repo.
+# those collections) and a Python that has pymongo, e.g. the repo's venv (PYTHON, default python3); run it from a
+# checkout of this repo.
 # Set APPLY=skip when apply.js is run separately (no local mongo container to exec into).
 set -euo pipefail
 SRC=${1:?dir}
