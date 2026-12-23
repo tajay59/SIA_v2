@@ -720,8 +720,8 @@ class CatalogService:
         return [_place(d) for d in docs]
 
     async def put_place(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
-        if p.sub != "svc:inventory":
-            raise forbidden("Only inventory-svc may change places")
+        if p.role != "service":  # the route asks for the `places:write` scope; this guards direct callers
+            raise forbidden("Only a service may change places")
         kind = body["kind"]
         if kind in ("location", "shelf") and not body.get("site"):
             raise ProblemError(422, "VALIDATION_FAILED", errors=[{"field": "site", "message": "required"}])

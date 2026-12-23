@@ -11,8 +11,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from cimh_common.auth import Principal
-from cimh_common.authz import current_principal, require_service, require_staff
-from cimh_common.errors import ProblemError, forbidden
+from cimh_common.authz import current_principal, require_scope, require_staff
+from cimh_common.clients import LABELS_WRITE
+from cimh_common.errors import ProblemError
 
 from .service import DocumentService
 
@@ -49,10 +50,8 @@ def cid(request: Request) -> str:
     return str(getattr(request.state, "trace_id", "") or "")
 
 
-def require_inventory_svc(me: Principal = Depends(require_service)) -> Principal:
-    if me.sub != "svc:inventory":
-        raise forbidden("Only inventory-svc may call this endpoint")
-    return me
+# Internal: label PDFs for inventory-svc (the scope its service token carries).
+require_inventory_svc = require_scope(LABELS_WRITE)
 
 
 async def _read_capped(file: UploadFile, limit: int) -> bytes:

@@ -52,9 +52,17 @@ def main() -> int:
     db = MongoClient(a.mongo)["inventory"]
     c = httpx.Client(base_url=a.base + API, timeout=10)
 
-    svc = c.post("/internal/service-token", json={"service": "notification", "secret": a.service_secret})
-    check(svc.status_code == 200, "notification-svc gets a service token", svc)
-    sh = {"Authorization": "Bearer " + svc.json()["token"]}
+    # OAuth client credentials at the stand-in token endpoint (AUTH_MODE=own), as notification-svc does.
+    grant = {"grant_type": "client_credentials", "scope": "codes:claim"}
+    svc = c.post("/internal/token", data=grant, auth=("stores-notification", a.service_secret))
+    check(svc.status_code == 200, "notification-svc gets a service token (client credentials)", svc)
+    sh = {"Authorization": "Bearer " + svc.json()["access_token"]}
+    wrong = c.post("/internal/token", data=grant, auth=("stores-notification", a.service_secret + "x"))
+    check(wrong.status_code == 401, "a wrong client secret gets no token", wrong)
+    other = c.post(
+        "/internal/token", data={**grant, "scope": "stock:reserve"}, auth=("stores-notification", a.service_secret)
+    )
+    check(other.status_code == 400, "a scope the client does not hold is refused", other)
 
     def claim(email: str, kind: str = "verify_email") -> str:
         # codeRef = the temp document id (the event may already have been relayed out of the outbox).

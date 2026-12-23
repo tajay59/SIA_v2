@@ -366,7 +366,10 @@ def test_non_ascii_secrets_and_codes_are_refused_not_500(ctx: Ctx) -> None:
     """Schemathesis found a 500: hmac.compare_digest raises TypeError on non-ASCII str (P9)."""
     from identity_svc.security import new_totp_secret
 
-    r = ctx.client.post(ctx.url("/internal/service-token"), json={"service": "notification", "secret": "sécret"})
+    r = ctx.client.post(
+        ctx.url("/internal/token"),
+        data={"grant_type": "client_credentials", "client_id": "stores-notification", "client_secret": "sécret"},
+    )
     assert r.status_code == 401
     secret = new_totp_secret()
     ctx.seed_account("boss@cimh.edu.bb", role="admin", mfa_secret=secret)

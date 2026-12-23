@@ -1,4 +1,4 @@
-"""Sync HTTP calls order-svc makes (TAD §4.5 "immediate questions"), all with a service token from identity-svc.
+"""Sync HTTP calls order-svc makes (TAD §4.5 "immediate questions"), all with this service's client-credentials token.
 
   catalog    POST /internal/products/summaries    product snapshots, cost, Pro Bono limits
              GET  /internal/fees                   admin fee (BBD)
@@ -11,12 +11,12 @@ Any transport error or 5xx becomes 503 DEPENDENCY_UNAVAILABLE; 4xx answers from 
 
 from __future__ import annotations
 
-import time
 from decimal import Decimal
 from typing import Any, Protocol
 
 import httpx
 
+from cimh_common.clients import ServiceTokens
 from cimh_common.errors import ProblemError
 
 
@@ -39,35 +39,21 @@ class HttpDeps:
         identity_url: str,
         catalog_url: str,
         inventory_url: str,
-        secret: str,
+        tokens: ServiceTokens,
         timeout: float = 3.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.identity = identity_url.rstrip("/") + "/api/identity/v1"
         self.catalog = catalog_url.rstrip("/") + "/api/catalog/v1/internal"
         self.inventory = inventory_url.rstrip("/") + "/api/inventory/v1/internal"
-        self.secret = secret
+        self.tokens = tokens
         self.timeout = timeout
         self.transport = transport
-        self._token: str | None = None
-        self._until = 0.0
-
-    async def _auth(self, client: httpx.AsyncClient) -> dict[str, str]:
-        if not self._token or time.monotonic() >= self._until:
-            r = await client.post(
-                self.identity + "/internal/service-token", json={"service": "order", "secret": self.secret}
-            )
-            r.raise_for_status()
-            body = r.json()
-            self._token = str(body["token"])
-            self._until = time.monotonic() + max(30, int(body.get("expiresIn", 300)) - 30)
-        return {"Authorization": f"Bearer {self._token}"}
 
     async def _call(self, what: str, method: str, url: str, *, ok404: bool = False, **kw: Any) -> httpx.Response:
         try:
             async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-                headers = {**kw.pop("headers", {}), **await self._auth(client)}
-                r = await client.request(method, url, headers=headers, **kw)
+                r = await self.tokens.request(client, method, url, **kw)
         except httpx.HTTPError as exc:
             raise _unavailable(what) from exc
         if r.status_code >= 500 or (r.status_code >= 400 and not (ok404 and r.status_code == 404)):

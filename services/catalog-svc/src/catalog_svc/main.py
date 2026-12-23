@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
+from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
 
@@ -50,8 +51,10 @@ def build_app(
         if not s.jwks_url:
             raise RuntimeError("JWKS_URL is required")
         token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
-    if lookup_account is None and s.identity_url and s.service_secret:
-        lookup_account = IdentityClient(s.identity_url, s.service_secret).account
+    if lookup_account is None and s.identity_url:
+        tokens = tokens_from_env("catalog")  # SERVICE_TOKEN_URL + SERVICE_SECRET; without them, no lookups
+        if tokens is not None:
+            lookup_account = IdentityClient(s.identity_url, tokens).account
     if directory is None and lookup_account is not None:
         directory = CachedDirectory(lookup_account)
 

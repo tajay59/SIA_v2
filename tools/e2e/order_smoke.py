@@ -47,9 +47,11 @@ def wait_for(fn: Any, label: str, seconds: float = 45) -> None:
 
 
 def service_token(c: httpx.Client, name: str) -> dict[str, str]:
-    r = c.post(f"{ID}/internal/service-token", json={"service": name, "secret": f"dev-{name}-secret"})
+    """A client-credentials token for `stores-<name>` from the stand-in token endpoint (dev secrets)."""
+    grant = {"grant_type": "client_credentials"}
+    r = c.post(f"{ID}/internal/token", data=grant, auth=(f"stores-{name}", f"dev-{name}-secret"))
     r.raise_for_status()
-    return {"Authorization": "Bearer " + r.json()["token"]}
+    return {"Authorization": "Bearer " + r.json()["access_token"]}
 
 
 def claim_code(c: httpx.Client, ref: str, email: str) -> str:

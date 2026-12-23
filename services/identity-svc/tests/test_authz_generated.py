@@ -31,8 +31,7 @@ def headers_for(ctx: Ctx, actor: str) -> dict[str, str]:
     if actor == "anonymous":
         return {}
     if actor == "service":
-        r = ctx.client.post(ctx.url("/internal/service-token"), json={"service": "order", "secret": "o-secret"})
-        return {"Authorization": "Bearer " + r.json()["token"]}
+        return ctx.service_bearer("order")
     email = {"user": "u@met.bb", "staff": "s@cimh.edu.bb"}[actor]
     ctx.seed_account(email, role=actor)
     return ctx.bearer(email)

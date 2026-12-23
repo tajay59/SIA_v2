@@ -142,17 +142,20 @@ require_admin = require_roles("admin")
 require_service = require_roles("service")
 
 
-def require_services(*names: str) -> Callable[[Request], Awaitable[Principal]]:
-    """Internal endpoints: a service token from one of the named callers only (least privilege, pen test 2026-11).
+def require_scope(scope: str) -> Callable[[Request], Awaitable[Principal]]:
+    """Internal endpoints: a service token whose `scope` holds `scope` (least privilege, pen test 2026-11).
 
     `require_service` alone admits every service; use this so a compromised service reaches only what it needs.
+    The caller's name plays no part: the sign-in service decides which client holds which scope
+    (`cimh_common.clients.CLIENT_SCOPES` lists them).
     """
-    allowed = {f"svc:{n}" for n in names}
+    if not scope:
+        raise ValueError("require_scope needs a scope")
     base = require_roles("service")
 
     async def dependency(request: Request) -> Principal:
         principal = await base(request)
-        if principal.sub not in allowed:
+        if scope not in principal.scopes:
             raise forbidden("This service may not call this endpoint")
         return principal
 

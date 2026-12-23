@@ -49,6 +49,7 @@ def make_handler(notifier: Handles) -> Any:
 async def main() -> None:
     from aiokafka import AIOKafkaProducer
 
+    from cimh_common.clients import tokens_from_env
     from cimh_common.consume_loop import kafka_security, run_service_consumer
     from cimh_common.consumer import IdempotentConsumer
     from cimh_common.logging import configure_logging
@@ -56,14 +57,15 @@ async def main() -> None:
 
     configure_logging("notification-consumer", os.environ.get("LOG_LEVEL", "INFO"))
     s = Settings.from_env()
-    if not s.service_secret:
-        raise RuntimeError("SERVICE_SECRET is required (codes, accounts, email lists)")
+    tokens = tokens_from_env("notification")
+    if tokens is None:
+        raise RuntimeError("SERVICE_TOKEN_URL and SERVICE_SECRET are required (codes, accounts, email lists)")
     redis: Any = redis_client(env_secret("REDIS_URL"))
     security = kafka_security(dict(os.environ))
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
     producer = AIOKafkaProducer(bootstrap_servers=bootstrap, acks="all", **security)
     await producer.start()
-    notifier = make_target(s, redis, producer)
+    notifier = make_target(s, redis, producer, HttpDirectory(s, redis, tokens=tokens))
     log.info("notify mode %s", s.notify_mode)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

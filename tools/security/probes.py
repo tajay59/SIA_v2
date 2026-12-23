@@ -48,9 +48,10 @@ def expect(cond: bool, probe: str, detail: str = "") -> None:
 
 
 def svc_token(c: httpx.Client, name: str) -> dict[str, str]:
-    r = c.post(f"{ID}/internal/service-token", json={"service": name, "secret": f"dev-{name}-secret"})
+    grant = {"grant_type": "client_credentials"}
+    r = c.post(f"{ID}/internal/token", data=grant, auth=(f"stores-{name}", f"dev-{name}-secret"))
     r.raise_for_status()
-    return {"Authorization": "Bearer " + r.json()["token"]}
+    return {"Authorization": "Bearer " + r.json()["access_token"]}
 
 
 def new_customer(c: httpx.Client, db: Any, org: str) -> tuple[dict[str, str], str, str, str]:
@@ -70,12 +71,12 @@ def new_customer(c: httpx.Client, db: Any, org: str) -> tuple[dict[str, str], st
 
 def gateway(c: httpx.Client) -> None:
     """Edge controls of the staging-lite gateway config (production has no edge yet)."""
-    for path in ["/api/identity/v1/internal/service-token", "/api/identity/v1/%69nternal/service-token",
-                 "/api/identity/v1/%2569nternal/service-token", "/api/identity/v1//internal/service-token",
-                 "/api/identity/v1/./internal/service-token", "/api/identity/v1/x/../internal/service-token",
-                 "/api/IDENTITY/v1/internal/service-token", "/api/identity/v1/internal%2Fservice-token"]:  # fmt: skip
-        r = c.post(GW + path, headers=HOST, json={"service": "order", "secret": "x"})
-        reached = r.status_code in (401, 403, 422) or "token" in r.text
+    for path in ["/api/identity/v1/internal/token", "/api/identity/v1/%69nternal/token",
+                 "/api/identity/v1/%2569nternal/token", "/api/identity/v1//internal/token",
+                 "/api/identity/v1/./internal/token", "/api/identity/v1/x/../internal/token",
+                 "/api/IDENTITY/v1/internal/token", "/api/identity/v1/internal%2Ftoken"]:  # fmt: skip
+        r = c.post(GW + path, headers=HOST, data={"grant_type": "client_credentials"}, auth=("stores-order", "x"))
+        reached = r.status_code in (400, 401, 403, 422) or "invalid_client" in r.text or "access_token" in r.text
         expect(not reached, f"gateway blocks {path}", f"HTTP {r.status_code}")
     r = c.get(f"{GW}/api/catalog/v1/products", headers=HOST)
     h = r.headers
@@ -102,7 +103,7 @@ def internal_matrix(c: httpx.Client) -> None:
     toks = {n: svc_token(c, n) for n in names}
     calls = {
         "identity /internal/accounts/{id}": ("GET", f"{ID}/internal/accounts/USRNOPE", None,
-                                             {"order", "notification", "catalog"}),
+                                             {"order", "notification", "catalog", "document"}),
         "catalog /internal/products/summaries": ("POST", f"{CAT}/internal/products/summaries", {"ids": ["X"]},
                                                  {"order", "inventory"}),
         "catalog /internal/email-lists": ("GET", f"{CAT}/internal/email-lists", None, {"notification"}),
@@ -119,12 +120,19 @@ def internal_matrix(c: httpx.Client) -> None:
             rec("FAIL", f"least privilege: {label}", f"also callable by {extra}")
         else:
             rec("PASS", f"least privilege: {label}", f"callable by {sorted(open_to)}")
-    bad = c.post(f"{ID}/internal/service-token", json={"service": "order", "secret": "dev-order-secreT"})
-    expect(bad.status_code in (401, 403), "service-token refuses a wrong secret", f"HTTP {bad.status_code}")
-    nobody = c.post(f"{ID}/internal/service-token", json={"service": "admin", "secret": "x"})
-    expect(
-        nobody.status_code in (401, 403, 422), "service-token refuses an unknown service", f"HTTP {nobody.status_code}"
+    grant = {"grant_type": "client_credentials"}
+    bad = c.post(f"{ID}/internal/token", data=grant, auth=("stores-order", "dev-order-secreT"))
+    expect(bad.status_code == 401, "token endpoint refuses a wrong secret", f"HTTP {bad.status_code}")
+    nobody = c.post(f"{ID}/internal/token", data=grant, auth=("stores-admin", "x"))
+    expect(nobody.status_code == 401, "token endpoint refuses an unknown client", f"HTTP {nobody.status_code}")
+    more = c.post(
+        f"{ID}/internal/token", data={**grant, "scope": "codes:claim"}, auth=("stores-order", "dev-order-secret")
     )
+    expect(
+        more.status_code == 400, "token endpoint refuses a scope the client does not hold", f"HTTP {more.status_code}"
+    )
+    old = c.post(f"{ID}/internal/service-token", json={"service": "order", "secret": "dev-order-secret"})
+    expect(old.status_code == 404, "the old service-token endpoint is gone", f"HTTP {old.status_code}")
 
 
 def users(c: httpx.Client, db: Any) -> None:

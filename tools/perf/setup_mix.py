@@ -27,8 +27,9 @@ SAFE_HOSTS = {"localhost", "127.0.0.1", "mongo"}
 
 
 def claim(c: httpx.Client, ref: str) -> str:
-    svc = c.post(f"{ID}/internal/service-token", json={"service": "notification", "secret": "dev-notification-secret"})
-    r = c.get(f"{ID}/internal/codes/{ref}", headers={"Authorization": "Bearer " + svc.json()["token"]})
+    grant = {"grant_type": "client_credentials", "scope": "codes:claim"}
+    svc = c.post(f"{ID}/internal/token", data=grant, auth=("stores-notification", "dev-notification-secret"))
+    r = c.get(f"{ID}/internal/codes/{ref}", headers={"Authorization": "Bearer " + svc.json()["access_token"]})
     r.raise_for_status()
     return str(r.json()["code"])
 

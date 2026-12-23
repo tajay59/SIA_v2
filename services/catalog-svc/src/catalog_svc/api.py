@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cimh_common.auth import Principal
-from cimh_common.authz import optional_principal, require_admin, require_services, require_staff
+from cimh_common.authz import optional_principal, require_admin, require_scope, require_staff
+from cimh_common.clients import EMAIL_LISTS_READ, FEES_READ, PLACES_READ, PLACES_WRITE, PRODUCTS_READ
 from cimh_common.errors import ProblemError
 
 from .service import CatalogService
@@ -181,10 +182,12 @@ def image_ext(head: bytes) -> str | None:
 
 
 # Internal endpoints: who may call them (least privilege, pen test 2026-11).
-FROM_ORDER_INVENTORY = require_services("order", "inventory")
-FROM_NOTIFICATION = require_services("notification")
-FROM_ORDER = require_services("order")
-FROM_INVENTORY = require_services("inventory")
+# Internal endpoints: the scope a service token needs (cimh_common.clients lists which client holds which).
+MAY_READ_PRODUCTS = require_scope(PRODUCTS_READ)  # order-svc, inventory-svc
+MAY_READ_EMAIL_LISTS = require_scope(EMAIL_LISTS_READ)  # notification-svc
+MAY_READ_FEES = require_scope(FEES_READ)  # order-svc
+MAY_READ_PLACES = require_scope(PLACES_READ)  # inventory-svc
+MAY_WRITE_PLACES = require_scope(PLACES_WRITE)  # inventory-svc
 
 router = APIRouter()
 
@@ -409,18 +412,18 @@ async def put_general(body: SettingsIn, request: Request, me: Principal = Depend
 
 
 @router.post("/internal/products/summaries", tags=["internal"])
-async def summaries(body: IdsIn, request: Request, me: Principal = Depends(FROM_ORDER_INVENTORY)) -> dict[str, Any]:
+async def summaries(body: IdsIn, request: Request, me: Principal = Depends(MAY_READ_PRODUCTS)) -> dict[str, Any]:
     return {"items": await svc(request).summaries(body.ids)}
 
 
 @router.get("/internal/email-lists", tags=["internal"])
-async def internal_email_lists(request: Request, me: Principal = Depends(FROM_NOTIFICATION)) -> dict[str, Any]:
+async def internal_email_lists(request: Request, me: Principal = Depends(MAY_READ_EMAIL_LISTS)) -> dict[str, Any]:
     """notification-svc: who gets staff emails (registration, order, invoice, cancellation, lowStock)."""
     return await svc(request).email_lists()
 
 
 @router.get("/internal/fees", tags=["internal"])
-async def internal_fees(request: Request, me: Principal = Depends(FROM_ORDER)) -> dict[str, Any]:
+async def internal_fees(request: Request, me: Principal = Depends(MAY_READ_FEES)) -> dict[str, Any]:
     """order-svc: the admin fee added to paid quotes (PRD O15)."""
     return await svc(request).fees()
 
@@ -432,12 +435,12 @@ async def places(
     site: str | None = None,
     location: str | None = None,
     barcode: str | None = None,
-    me: Principal = Depends(FROM_INVENTORY),
+    me: Principal = Depends(MAY_READ_PLACES),
 ) -> dict[str, Any]:
     filters = {"kind": kind, "site": site, "location": location, "barcode": barcode}
     return {"items": await svc(request).places(filters)}
 
 
 @router.put("/internal/places", tags=["internal"])
-async def put_place(body: PlaceIn, request: Request, me: Principal = Depends(FROM_INVENTORY)) -> dict[str, Any]:
+async def put_place(body: PlaceIn, request: Request, me: Principal = Depends(MAY_WRITE_PLACES)) -> dict[str, Any]:
     return await svc(request).put_place(me, body.model_dump())

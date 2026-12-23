@@ -22,6 +22,7 @@ import os
 import signal
 from typing import Any
 
+from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import EventEnvelope
 from cimh_common.redis_client import redis_client
 
@@ -84,9 +85,10 @@ async def main() -> None:
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
     publisher = KafkaPublisher(bootstrap, security)
     await publisher.start()
-    if not (s.identity_url and s.order_url and s.service_secret):
-        raise RuntimeError("IDENTITY_URL, ORDER_URL and SERVICE_SECRET are required")
-    orders = HttpOrders(identity_url=s.identity_url, order_url=s.order_url, secret=s.service_secret)
+    tokens = tokens_from_env("document")
+    if not (s.identity_url and s.order_url and tokens):
+        raise RuntimeError("IDENTITY_URL, ORDER_URL, SERVICE_TOKEN_URL and SERVICE_SECRET are required")
+    orders = HttpOrders(identity_url=s.identity_url, order_url=s.order_url, tokens=tokens)
     service = DocumentService(FileStore(s.data_dir), orders, publisher, NoScanner())  # renders only; no uploads
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

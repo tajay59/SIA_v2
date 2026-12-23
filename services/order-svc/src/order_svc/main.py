@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
+from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
 from cimh_common.shared_state import idempotency_store
@@ -52,13 +53,16 @@ def build_app(
             raise RuntimeError("JWKS_URL is required")
         token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
     if deps is None:
-        if not (s.catalog_url and s.identity_url and s.inventory_url and s.service_secret):
-            raise RuntimeError("CATALOG_URL, INVENTORY_URL, IDENTITY_URL and SERVICE_SECRET are required")
+        tokens = tokens_from_env("order")
+        if not (s.catalog_url and s.identity_url and s.inventory_url and tokens):
+            raise RuntimeError(
+                "CATALOG_URL, INVENTORY_URL, IDENTITY_URL, SERVICE_TOKEN_URL and SERVICE_SECRET are required"
+            )
         deps = HttpDeps(
             identity_url=s.identity_url,
             catalog_url=s.catalog_url,
             inventory_url=s.inventory_url,
-            secret=s.service_secret,
+            tokens=tokens,
         )
 
     store = Store(db)

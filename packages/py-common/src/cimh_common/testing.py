@@ -106,6 +106,21 @@ class AsyncMongoMock:
         return {"ok": 1}
 
 
+def service_tokens(transport: Any, service: str = "order", **kwargs: Any) -> Any:
+    """A `ServiceTokens` for client tests: the client `stores-<service>` against a token endpoint served by
+    `transport` at `GRANT_URL` (answer it with `{"access_token": ..., "expires_in": ...}`)."""
+    from .clients import CLIENT_SCOPES, ServiceTokens, client_id_for
+
+    client_id = client_id_for(service)
+    kwargs.setdefault("scopes", CLIENT_SCOPES.get(client_id, ()))
+    kwargs.setdefault("client_secret", f"test-{service}")
+    return ServiceTokens(GRANT_URL, client_id=client_id, transport=transport, **kwargs)
+
+
+GRANT_URL = "http://signin:8000/token"  # the token endpoint these tests serve from a MockTransport
+GRANT_PATH = "/token"
+
+
 class TokenMint:
     """Signs access tokens of the production shape for tests, from the service's own role names.
 
@@ -168,7 +183,14 @@ class TokenMint:
             "exp": now + ttl,
         }
         if role == "service":
-            claims["scope"] = ""
+            # `svc:order` (how tests have always named a service) becomes the client `stores-order` with the
+            # scopes that client holds; pass `scope="..."` to `token` for anything else.
+            from .auth import SERVICE_ACTOR_PREFIX
+            from .clients import CLIENT_SCOPES, client_id_for
+
+            if sub.startswith(SERVICE_ACTOR_PREFIX):
+                claims["sub"] = client_id_for(sub.removeprefix(SERVICE_ACTOR_PREFIX))
+            claims["scope"] = " ".join(sorted(CLIENT_SCOPES.get(claims["sub"], ())))
         else:
             claims["org_id"] = org
             claims["sid"] = f"s-{sub}"

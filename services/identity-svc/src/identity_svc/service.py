@@ -7,13 +7,15 @@ pushes the outbox event, so state and event can't diverge (TAD §5).
 from __future__ import annotations
 
 import logging
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pymongo import ReturnDocument
 
-from cimh_common.auth import CIMH_DOMAIN, Principal
+from cimh_common.auth import CIMH_DOMAIN, SERVICE_AUDIENCE, SERVICE_CLIENT_PREFIX, Principal
+from cimh_common.clients import CLIENT_SCOPES, CODES_CLAIM
 from cimh_common.errors import ProblemError, conflict, forbidden, not_found, unauthorized
 from cimh_common.ids import new_id, ulid
 from cimh_common.outbox import new_event
@@ -35,6 +37,14 @@ STATUS_403 = {
     "SUSPENDED": "ACCOUNT_SUSPENDED",
 }
 SYSTEM_ACTOR = {"id": "svc:identity", "name": "identity-svc", "role": "service"}
+
+
+class ClientCredentialsError(Exception):
+    """The token endpoint's refusal, in OAuth's terms (RFC 6749 §5.2): an `error` code and an HTTP status."""
+
+    def __init__(self, status: int, error: str, description: str) -> None:
+        super().__init__(description)
+        self.status, self.error, self.description = status, error, description
 
 
 def iso(value: Any) -> str | None:
@@ -1131,14 +1141,32 @@ class IdentityService:
 
     # ------------------------------------------------------------------ internal
 
-    async def service_token(self, service: str, secret: str) -> tuple[str, int]:
+    async def client_credentials_token(
+        self, client_id: str, secret: str, scope: str | None, audience: str | None
+    ) -> tuple[str, int, str]:
+        """The stand-in for the sign-in service's client-credentials grant (`AUTH_MODE=own`).
+
+        Returns (token, lifetime in seconds, granted scope). A client is `stores-<name>` with a secret under
+        `<name>` in SERVICE_SECRETS and a row in `CLIENT_SCOPES`; it may ask only for scopes in that row and
+        only for the services' audience. No scope asked: every scope the client holds.
+        """
         import hmac as _hmac
 
-        expected = self.s.service_secrets.get(service)
-        # Bytes: compare_digest raises TypeError on non-ASCII str (a 500, found by Schemathesis).
-        if not expected or not _hmac.compare_digest(expected.encode(), secret.encode()):
-            raise unauthorized("Invalid service credentials")
-        return self.tokens.service_token(service)
+        name = client_id.removeprefix(SERVICE_CLIENT_PREFIX)
+        allowed = CLIENT_SCOPES.get(client_id)
+        expected = self.s.service_secrets.get(name) if allowed is not None and name != client_id else None
+        # Bytes: compare_digest raises TypeError on non-ASCII str (a 500, found by Schemathesis). An unknown
+        # client is compared too, so the answer takes as long either way.
+        same = _hmac.compare_digest((expected or secrets.token_hex(16)).encode(), secret.encode())
+        if not expected or allowed is None or not same:
+            raise ClientCredentialsError(401, "invalid_client", "Unknown client or wrong secret")
+        if audience is not None and audience != SERVICE_AUDIENCE:
+            raise ClientCredentialsError(400, "invalid_target", "This client has no such audience")
+        asked = set(scope.split()) if scope is not None and scope.strip() else set(allowed)
+        if not asked <= allowed:
+            raise ClientCredentialsError(400, "invalid_scope", "The client does not hold a requested scope")
+        token, ttl = self.tokens.service_token(client_id, asked)
+        return token, ttl, " ".join(sorted(asked))
 
     async def internal_account(self, account_id: str) -> dict[str, Any]:
         acc = await self.store.accounts.find_one({"id": account_id})
@@ -1148,8 +1176,8 @@ class IdentityService:
 
     async def claim_code(self, p: Principal, ref: str) -> dict[str, Any]:
         """notification-svc fetches a code ONCE to email it; the sealed copy is then removed."""
-        if p.sub != "svc:notification":
-            raise forbidden("Only notification-svc may read codes")
+        if CODES_CLAIM not in p.scopes:
+            raise forbidden("This service may not read codes")
         doc = await self.store.temp.find_one_and_update(
             {"id": ref, "codeEnc": {"$exists": True}}, {"$unset": {"codeEnc": ""}}
         )

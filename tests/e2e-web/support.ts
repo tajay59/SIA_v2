@@ -41,13 +41,17 @@ export function mongo<T>(js: string): T {
 let serviceToken: string | null = null
 async function token(): Promise<string> {
   if (serviceToken) return serviceToken
-  const r = await req(`${API}/internal/service-token`, {
+  // OAuth client credentials at identity-svc's stand-in token endpoint (AUTH_MODE=own), as notification-svc does.
+  const r = await req(`${API}/internal/token`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ service: 'notification', secret: SERVICE_SECRET }),
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      authorization: `Basic ${Buffer.from(`stores-notification:${SERVICE_SECRET}`).toString('base64')}`,
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'codes:claim' }).toString(),
   })
   if (!r.ok) throw new Error(`service token: ${r.status} ${await r.text()}`)
-  serviceToken = ((await r.json()) as { token: string }).token
+  serviceToken = ((await r.json()) as { access_token: string }).access_token
   return serviceToken
 }
 

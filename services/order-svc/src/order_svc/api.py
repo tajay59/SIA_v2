@@ -14,8 +14,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cimh_common.auth import Principal
-from cimh_common.authz import require_requester, require_roles, require_service, require_staff
-from cimh_common.errors import ProblemError, forbidden
+from cimh_common.authz import require_requester, require_roles, require_scope, require_staff
+from cimh_common.clients import REQUESTS_READ, REQUESTS_WRITE
+from cimh_common.errors import ProblemError
 from cimh_common.idempotency import IdempotencyStore, fingerprint
 
 from .service import OrderService
@@ -229,10 +230,9 @@ def client_ip(request: Request) -> str | None:
     return request.headers.get("x-real-ip") or (request.client.host if request.client else None)
 
 
-def require_document_svc(me: Principal = Depends(require_service)) -> Principal:
-    if me.sub != "svc:document":
-        raise forbidden("Only document-svc may call this endpoint")
-    return me
+# Internal (document-svc): the scopes its service token carries.
+require_document_read = require_scope(REQUESTS_READ)
+require_document_write = require_scope(REQUESTS_WRITE)
 
 
 # ---------------------------------------------------------------- cart
@@ -490,28 +490,28 @@ async def access(
     requestId: str,
     request: Request,
     user: Annotated[str, Query(min_length=1, max_length=64)],
-    me: Principal = Depends(require_document_svc),
+    me: Principal = Depends(require_document_read),
 ) -> dict[str, Any]:
     return await svc(request).access(requestId, user)
 
 
 @router.get("/internal/requests/{requestId}", tags=["internal"])
 async def internal_get(
-    requestId: str, request: Request, me: Principal = Depends(require_document_svc)
+    requestId: str, request: Request, me: Principal = Depends(require_document_read)
 ) -> dict[str, Any]:
     return await svc(request).internal_get(requestId)
 
 
 @router.get("/internal/requests/{requestId}/quote-preview", tags=["internal"])
 async def internal_quote_preview(
-    requestId: str, request: Request, me: Principal = Depends(require_document_svc)
+    requestId: str, request: Request, me: Principal = Depends(require_document_read)
 ) -> dict[str, Any]:
     return await svc(request).quote_preview(requestId)
 
 
 @router.post("/internal/requests/{requestId}/files", status_code=204, tags=["internal"])
 async def attach(
-    requestId: str, body: FileIn, request: Request, me: Principal = Depends(require_document_svc)
+    requestId: str, body: FileIn, request: Request, me: Principal = Depends(require_document_write)
 ) -> Response:
     await svc(request).attach_file(requestId, body.model_dump())
     return Response(status_code=204)
@@ -559,7 +559,7 @@ class InvoiceVoidIn(Strict):
 @router.put("/internal/requests/{requestId}/invoices/{kind}", tags=["internal"])
 async def record_invoice(
     requestId: str, kind: InvoiceKind, body: InvoiceRecordIn, request: Request,
-    me: Principal = Depends(require_document_svc),
+    me: Principal = Depends(require_document_write),
 ) -> dict[str, Any]:  # fmt: skip
     return await svc(request).record_invoice(requestId, kind, body.model_dump())
 
@@ -567,13 +567,13 @@ async def record_invoice(
 @router.post("/internal/requests/{requestId}/invoices/{kind}/void", tags=["internal"])
 async def void_invoice(
     requestId: str, kind: InvoiceKind, body: InvoiceVoidIn, request: Request,
-    me: Principal = Depends(require_document_svc),
+    me: Principal = Depends(require_document_write),
 ) -> dict[str, Any]:  # fmt: skip
     return await svc(request).void_invoice(requestId, kind, body.model_dump())
 
 
 @router.get("/internal/invoice-numbers/next", tags=["internal"])
 async def next_invoice_number(
-    request: Request, kind: Annotated[InvoiceKind, Query()], me: Principal = Depends(require_document_svc)
+    request: Request, kind: Annotated[InvoiceKind, Query()], me: Principal = Depends(require_document_read)
 ) -> dict[str, Any]:
     return {"number": await svc(request).next_invoice_number(kind)}

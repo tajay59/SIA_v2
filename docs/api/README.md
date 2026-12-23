@@ -51,7 +51,7 @@ Viewing: open any `.openapi.yaml` in the VS Code OpenAPI extension, Swagger Edit
 | SHOP / SIA web | `POST /auth/login` sets **HttpOnly, Secure, SameSite=Lax** cookies (`access_token` 15 min, `refresh_token` 7 days, path-scoped) plus a readable `csrf_token` cookie. Every POST/PUT/PATCH/DELETE must echo it in **`X-CSRF-Token`**. A cookie name can arrive more than once (another app on the same host or a parent domain, on another path): services use the first `access_token` that verifies (browsers send the most specific path, ours, first), the first `refresh_token`, and accept the header when it equals any `csrf_token` (2026-11-18) |
 | SIA Mobile | `POST /auth/login` with `client: "mobile"` returns `accessToken` + `refreshToken` in the body (stored in Android Keystore). Send `Authorization: Bearer <accessToken>` |
 | Refresh | `POST /auth/refresh` issues a new access token **and a new refresh token**. Reusing an old refresh token revokes the whole session (`401 TOKEN_REUSE`) |
-| Services | `POST /internal/service-token` (internal network only) → 5-minute bearer token. Every `/internal/*` endpoint requires one and is **not routed by nginx** |
+| Services | OAuth **client credentials**: each service is a client (`stores-order`, …) and asks the token endpoint in `SERVICE_TOKEN_URL` for a 15-minute token (`aud: stores-svc`, `roles: ["service"]`, `scope`), kept until a minute before it expires. In `AUTH_MODE=own` that endpoint is identity-svc's stand-in, `POST /internal/token`. Every `/internal/*` endpoint requires such a token **with the endpoint's scope** (see "Service scopes") and is **not routed by nginx** |
 | Token checks | Every service verifies the ES256 signature using identity's JWKS (`/.well-known/jwks.json`, cached 10 min), then checks the Redis revocation list |
 | Account status | Tokens are issued **only to ACTIVE accounts**. Login for other statuses returns `403` with a specific `code` |
 
@@ -59,6 +59,24 @@ Viewing: open any `.openapi.yaml` in the VS Code OpenAPI extension, Swagger Edit
 - nginx: 20 requests/s per IP for the API in general; **5/min per IP** on `/auth/register`, `/auth/login`, `/auth/verify*` and `/auth/password/*`.
 - Per-account limits are enforced in Redis.
 - Exceeding a limit returns `429` with `Retry-After`.
+
+**Service scopes** (audience `stores-svc`; the list in code is `cimh_common.clients.CLIENT_SCOPES`). A service token reaches an
+internal endpoint only with that endpoint's scope; the caller's name is not checked. The same clients and scopes
+are registered with the suite's sign-in service.
+
+| Scope | Internal endpoints | Clients that hold it |
+|---|---|---|
+| `accounts:read` | identity `GET /internal/accounts/{id}` | `stores-catalog`, `stores-document`, `stores-notification`, `stores-order` |
+| `codes:claim` | identity `GET /internal/codes/{codeRef}` (`AUTH_MODE=own` only) | `stores-notification` |
+| `products:read` | catalog `POST /internal/products/summaries` | `stores-order`, `stores-inventory` |
+| `email-lists:read` | catalog `GET /internal/email-lists` | `stores-notification` |
+| `fees:read` | catalog `GET /internal/fees` | `stores-order` |
+| `places:read` | catalog `GET /internal/places` | `stores-inventory` |
+| `places:write` | catalog `PUT /internal/places` | `stores-inventory` |
+| `stock:reserve` | inventory `POST /internal/availability`, `POST` / `DELETE /internal/reservations`, `POST /internal/picks` | `stores-order` |
+| `labels:write` | documents `POST /internal/labels` | `stores-inventory` |
+| `requests:read` | orders `GET /internal/requests/{id}`, `…/access`, `…/quote-preview`, `GET /internal/invoice-numbers/next` | `stores-document` |
+| `requests:write` | orders `POST /internal/requests/{id}/files`, `PUT …/invoices/{kind}`, `POST …/invoices/{kind}/void` | `stores-document` |
 
 ## 3. Roles and access
 
@@ -150,8 +168,9 @@ other status must be listed on the operation. The Schemathesis contract tests ap
 | GET / PATCH | `/organisations/{id}` | staff / admin | View, edit |
 | POST | `/organisations/{id}/merge` | admin | Merge duplicates |
 | GET | `/audit` | admin | Audit log |
-| POST | `/internal/service-token` · GET `/internal/accounts/{id}` | service | Internal |
-| GET | `/internal/codes/{codeRef}` | service (notification only) | Claim a verification/reset/email-change code once, to email it |
+| POST | `/internal/token` | client id + secret | OAuth client-credentials token for a service (`AUTH_MODE=own` stand-in) |
+| GET | `/internal/accounts/{id}` | service (`accounts:read`) | Internal |
+| GET | `/internal/codes/{codeRef}` | service (`codes:claim`) | Claim a verification/reset/email-change code once, to email it (`AUTH_MODE=own` only) |
 
 ### catalog-svc: `/api/catalog/v1`
 | Method | Path | Role | Purpose |

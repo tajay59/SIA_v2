@@ -57,6 +57,20 @@ ROLE_SIA_ADMIN = "sia_admin"
 SIA_STAFF_ROLES = frozenset({"sales_staff", "storekeeper", "inventory_manager"})
 ROLE_SERVICE = "service"
 
+# A service token's `sub` is the service's client id at the sign-in service (`stores-order`). Records and audit
+# entries name a service as `svc:<name>` (`svc:order`), as they always have: see `service_actor_id`.
+SERVICE_CLIENT_PREFIX = "stores-"
+SERVICE_ACTOR_PREFIX = "svc:"
+
+
+def service_actor_id(client_id: str) -> str:
+    """The id a service is recorded under: `stores-order` -> `svc:order`; any other client id -> `svc:<id>`.
+
+    A label only. What a service may call is decided by its token's scopes, never by this name.
+    """
+    return SERVICE_ACTOR_PREFIX + client_id.removeprefix(SERVICE_CLIENT_PREFIX)
+
+
 AuthMode = Literal["own", "suite"]
 
 
@@ -107,6 +121,9 @@ class Principal:
     session_id: str | None = None
     audience: str = ""
     roles: tuple[str, ...] = ()
+    # Service tokens only: the token's `scope` (what the caller may do) and its client id (the token's `sub`).
+    scopes: frozenset[str] = frozenset()
+    client_id: str | None = None
     claims: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -326,8 +343,18 @@ class TokenVerifier:
             if revoked:
                 raise unauthorized("Token revoked", code="TOKEN_REVOKED")
         org = claims.get("org_id")
+        sub = str(claims["sub"])
+        scopes: frozenset[str] = frozenset()
+        client_id: str | None = None
+        if role == "service":
+            scope = claims.get("scope", "")
+            if not isinstance(scope, str):
+                raise unauthorized("Invalid token")
+            scopes, client_id, sub = frozenset(scope.split()), sub, service_actor_id(sub)
         return Principal(
-            sub=str(claims["sub"]),
+            sub=sub,
+            scopes=scopes,
+            client_id=client_id,
             role=role,
             org_id=org if isinstance(org, str) and org else None,
             jti=str(claims["jti"]),

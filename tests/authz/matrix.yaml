@@ -463,15 +463,15 @@ endpoints:
     roles:
     - service
     ownership: service
-    note: service token; notification-svc only
-  POST /api/identity/v1/internal/service-token:
+    note: service token with scope codes:claim (notification-svc); AUTH_MODE=own only
+  POST /api/identity/v1/internal/token:
     roles:
     - anonymous
     - user
     - staff
     - admin
     ownership: public
-    note: internal network only; not routed by nginx
+    note: OAuth client credentials (client id + secret, not a bearer token); internal network only, not routed by nginx; AUTH_MODE=own only
   GET /api/identity/v1/me:
     roles:
     - user

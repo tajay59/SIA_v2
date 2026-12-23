@@ -132,6 +132,7 @@ services:
       AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_catalog
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       MEDIA_ROOT: /srv/sia-data
       LOG_LEVEL: INFO
     secrets: [service_secret_catalog]
@@ -215,6 +216,7 @@ services:
       CATALOG_URL: http://catalog-svc:8000
       DOCUMENT_URL: http://document-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_inventory
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       LOG_LEVEL: INFO
     secrets: [service_secret_inventory]
     depends_on:
@@ -275,6 +277,7 @@ services:
       CATALOG_URL: http://catalog-svc:8000
       INVENTORY_URL: http://inventory-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_order
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       LOG_LEVEL: INFO
     secrets: [service_secret_order]
     depends_on:
@@ -350,6 +353,7 @@ services:
       IDENTITY_URL: http://identity-svc:8000
       ORDER_URL: http://order-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_document
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       KAFKA_BOOTSTRAP: kafka:9092
       DATA_DIR: /srv/sia-data
       SCAN_ENABLED: "false"
@@ -372,6 +376,7 @@ services:
       IDENTITY_URL: http://identity-svc:8000
       ORDER_URL: http://order-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_document
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       KAFKA_BOOTSTRAP: kafka:9092
       DATA_DIR: /srv/sia-data
     volumes: [media:/srv/sia-data]
@@ -395,6 +400,7 @@ services:
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_notification
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       MAIL_FROM: "CIMH Stores (staging) <stores-staging@hashiz.store>"
