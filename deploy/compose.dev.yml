@@ -228,7 +228,12 @@ services:
     build: { context: .., dockerfile: deploy/gateway/Dockerfile }
     image: cimh/gateway:dev
     read_only: true
-    tmpfs: [/tmp, /var/cache/nginx, /etc/nginx/conf.d, /etc/nginx/gateway-lists]
+    # Owned by the image's nginx user (uid 101): a plain tmpfs here is root's and the start-up scripts cannot write.
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=0755
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /etc/nginx/gateway-lists:uid=101,gid=101,mode=0755
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:

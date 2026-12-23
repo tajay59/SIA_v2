@@ -67,3 +67,11 @@ Run it before every change here; CI runs it in the `infra` job.
 
 `docker compose -f deploy/compose.dev.yml --profile gateway up -d --build gateway` adds the gateway in `own`
 mode on `http://localhost:8101` (SHOP), `:8103` (SIA) and `:9201`; nothing else in the dev stack moves.
+
+## Running it read-only
+
+The image runs as the nginx user (uid 101) and writes at start: the rendered templates in
+`/etc/nginx/conf.d`, the address lists in `/etc/nginx/gateway-lists`, plus `/tmp` and `/var/cache/nginx`.
+With a read-only root file system each of the four needs a tmpfs **owned by uid 101**
+(`<path>:uid=101,gid=101,mode=0755`); a plain tmpfs belongs to root and the container stops at start with
+"Permission denied". `compose.dev.yml` shows the form.
