@@ -20,11 +20,11 @@ from cimh_common.authz import (
 )
 from cimh_common.errors import ProblemError
 
-from .conftest import AUDIENCE, ISSUER, Keys
+from .conftest import Keys
 
 
-def make_client(verifier: TokenVerifier) -> TestClient:
-    app = create_app("test-svc", token_verifier=verifier, configure_logs=False)
+def make_client(verifier: TokenVerifier, directory: Any = None) -> TestClient:
+    app = create_app("test-svc", token_verifier=verifier, directory=directory, configure_logs=False)
 
     @app.get("/me")
     async def me(p: Principal = Depends(current_principal)) -> dict[str, str]:
@@ -85,16 +85,29 @@ def test_role_matrix(verifier: TokenVerifier, keys: Keys, path: str, role: str, 
     assert method(path, headers=bearer(keys.token(role=role))).status_code == status
 
 
+def test_member_user_can_request(verifier: TokenVerifier, keys: Keys) -> None:
+    token = keys.token("USR3", "user", email="m@member.example")
+    r = make_client(verifier, keys.directory).post("/cart", headers=bearer(token))
+    assert r.status_code == 200
+
+
 def test_cimh_user_cannot_request(verifier: TokenVerifier, keys: Keys) -> None:
-    token = keys.token("USR2", "user", email="someone@cimh.edu.bb")
-    r = make_client(verifier).post("/cart", headers=bearer(token))
+    # The email comes from the accounts directory, never from the token.
+    token = keys.token("USR4", "user", email="someone@cimh.edu.bb")
+    r = make_client(verifier, keys.directory).post("/cart", headers=bearer(token))
     assert r.status_code == 403
     assert r.json()["code"] == "CIMH_CANNOT_REQUEST"
 
 
-def test_member_user_can_request(verifier: TokenVerifier, keys: Keys) -> None:
-    r = make_client(verifier).post("/cart", headers=bearer(keys.token("USR3", "user")))
-    assert r.status_code == 200
+def test_request_is_refused_when_the_email_cannot_be_read(verifier: TokenVerifier, keys: Keys) -> None:
+    async def down(account_id: str) -> dict[str, Any] | None:
+        raise RuntimeError("directory down")
+
+    token = keys.token("USR3", "user", email="m@member.example")
+    for directory in (None, down):
+        client = make_client(verifier, directory)
+        assert client.post("/cart", headers=bearer(token)).status_code == 503
+        assert client.get("/me", headers=bearer(token)).status_code == 200  # only the request rule needs it
 
 
 def test_expired_token(verifier: TokenVerifier, keys: Keys) -> None:
@@ -119,7 +132,7 @@ def test_wrong_audience_rejected(verifier: TokenVerifier, keys: Keys) -> None:
 def test_hs256_token_rejected(verifier: TokenVerifier) -> None:
     import jwt
 
-    token = jwt.encode({"sub": "x", "role": "admin"}, "secret-secret-secret-secret-32by", algorithm="HS256")
+    token = jwt.encode({"sub": "x", "roles": ["sia_admin"]}, "secret-secret-secret-secret-32by", algorithm="HS256")
     r = make_client(verifier).get("/me", headers=bearer(token))
     assert r.status_code == 401
 
@@ -137,13 +150,10 @@ def test_revoked_session(verifier: TokenVerifier, keys: Keys, revoked: set[str])
 
 
 def test_revocation_store_down_fails_closed(keys: Keys) -> None:
-    async def fetch() -> dict[str, Any]:
-        return keys.jwks()
-
     async def broken(jti: str, sid: str | None) -> bool:
         raise ConnectionError("redis down")
 
-    v = TokenVerifier(JwksCache(fetch), issuer=ISSUER, audience=AUDIENCE, is_revoked=broken)
+    v = keys.verifier(is_revoked=broken)
     r = make_client(v).get("/me", headers=bearer(keys.token()))
     assert r.status_code == 503
 
@@ -210,7 +220,7 @@ def test_jwks_refetch_on_rotation(keys: Keys) -> None:
     with pytest.raises(ProblemError):
         asyncio.run(cache.get(keys.kid))
     current = keys.jwks()
-    now[0] += 31  # past the 30 s refetch guard
+    now[0] += 11  # past the 10 s refetch guard
     assert asyncio.run(cache.get(keys.kid)) is not None
     assert calls == 2
 

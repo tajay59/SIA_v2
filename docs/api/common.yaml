@@ -14,7 +14,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT (EdDSA)
+      bearerFormat: JWT (ES256)
       description: SIA Mobile and service-to-service calls.
 
   parameters:

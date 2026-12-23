@@ -43,7 +43,15 @@ ssh "$HOST" bash -s <<'EOF'
 set -euo pipefail
 cd /opt/sia-staging/secrets
 umask 077
-[ -s jwt_private_key.pem ] || openssl genpkey -algorithm ed25519 -out jwt_private_key.pem
+# The signing key is EC P-256 (ES256). A key of the earlier type (Ed25519) is replaced once: identity-svc refuses
+# it. Access tokens signed with the old key stop working; browsers get a new one from their refresh token.
+key_text=$(openssl pkey -in jwt_private_key.pem -noout -text 2>/dev/null || true)
+if [[ $key_text != *prime256v1* ]]; then
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out jwt_private_key.pem.new
+  # Kept beside it: a build from before the change starts only on the old key (put it back to roll back).
+  [ ! -s jwt_private_key.pem ] || mv -f jwt_private_key.pem jwt_private_key.pem.ed25519.bak
+  mv -f jwt_private_key.pem.new jwt_private_key.pem
+fi
 [ -s data_key ] || openssl rand -base64 32 | tr -d '\n' > data_key
 [ -s code_pepper ] || openssl rand -base64 32 | tr -d '\n' > code_pepper
 [ -s service_secrets ] || printf 'notification=%s\norder=%s\ncatalog=%s\ninventory=%s\ndocument=%s\nmedia=%s\n' \

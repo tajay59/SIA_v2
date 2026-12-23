@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from cimh_common.app import create_app
-from cimh_common.auth import JwksCache, TokenVerifier, redis_revocation_check
+from cimh_common.auth import JwksCache, TokenVerifier, auth_mode, redis_revocation_check
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
 
@@ -32,6 +32,13 @@ def build_app(
     configure_logs: bool = True,
 ) -> FastAPI:
     s = settings or Settings.from_env()
+    # The password login, the key ring and the JWKS below are the stand-in for the suite's sign-in service.
+    # They run only where the deployment says so in as many words; nothing falls back to them.
+    if auth_mode() != "own":
+        raise RuntimeError(
+            "identity-svc has no AUTH_MODE=suite yet (the session service is not built); "
+            "its own login runs only with AUTH_MODE=own, which is for dev and CI"
+        )
     if db is None:
         from pymongo import AsyncMongoClient
 
@@ -48,9 +55,7 @@ def build_app(
     async def own_jwks() -> dict[str, Any]:
         return keys.jwks()
 
-    verifier = TokenVerifier(
-        JwksCache(own_jwks), issuer=s.issuer, audience=s.audience, is_revoked=redis_revocation_check(redis)
-    )
+    verifier = TokenVerifier(JwksCache(own_jwks), issuer=s.issuer, is_revoked=redis_revocation_check(redis))
     store = Store(db)
 
     async def mongo_ok() -> bool:
@@ -60,10 +65,17 @@ def build_app(
     async def redis_ok() -> bool:
         return bool(await redis.ping())
 
+    async def directory(account_id: str) -> dict[str, Any] | None:
+        # The caller's email, for audit entries: the token has none. Read fresh each time (an email change
+        # shows at once); this service asks its own collection, so there is nothing to cache.
+        doc = await db["accounts"].find_one({"id": account_id}, {"_id": 0, "id": 1, "email": 1})
+        return dict(doc) if doc else None
+
     app = create_app(
         "identity-svc",
         version=os.environ.get("APP_VERSION", "0.1.0"),
         token_verifier=verifier,
+        directory=directory,
         readiness_checks={"mongo": mongo_ok, "redis": redis_ok},
         configure_logs=configure_logs,
     )

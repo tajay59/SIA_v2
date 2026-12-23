@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from cimh_common.app import ReadinessCheck, create_app
-from cimh_common.auth import JwksCache, Principal, TokenVerifier, http_jwks_fetcher, redis_revocation_check
+from cimh_common.auth import Principal, TokenVerifier, build_verifier
 from cimh_common.authz import current_principal, require_staff
 
 SERVICE = "hello-svc"
@@ -53,11 +53,8 @@ def _verifier(redis_client: Any) -> TokenVerifier | None:
     jwks_url = os.environ.get("JWKS_URL")
     if not jwks_url:
         return None
-    return TokenVerifier(
-        JwksCache(http_jwks_fetcher(jwks_url)),
-        issuer=os.environ.get("JWT_ISSUER", "https://identity.cimh.internal"),
-        audience=os.environ.get("JWT_AUDIENCE", "cimh-stores"),
-        is_revoked=redis_revocation_check(redis_client) if redis_client is not None else None,
+    return build_verifier(
+        jwks_url, issuer=os.environ.get("JWT_ISSUER", "https://identity.cimh.internal"), redis=redis_client
     )
 
 

@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from cimh_common.app import create_app
-from cimh_common.auth import JwksCache, TokenVerifier, http_jwks_fetcher, redis_revocation_check
+from cimh_common.auth import TokenVerifier, build_verifier
 from cimh_common.idempotency import IdempotencyStore
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
@@ -49,12 +49,7 @@ def build_app(
     if token_verifier is None:
         if not s.jwks_url:
             raise RuntimeError("JWKS_URL is required")
-        token_verifier = TokenVerifier(
-            JwksCache(http_jwks_fetcher(s.jwks_url)),
-            issuer=s.issuer,
-            audience=s.audience,
-            is_revoked=redis_revocation_check(redis),
-        )
+        token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
     if places is None:
         if not (s.catalog_url and s.identity_url and s.service_secret):
             raise RuntimeError("CATALOG_URL, IDENTITY_URL and SERVICE_SECRET are required (places)")

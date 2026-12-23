@@ -211,7 +211,7 @@ paths:
   /.well-known/jwks.json:
     get:
       tags: [auth]
-      summary: Public keys for verifying access tokens (EdDSA)
+      summary: Public keys for verifying access tokens (ES256)
       security: []
       responses:
         '200':

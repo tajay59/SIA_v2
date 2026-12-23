@@ -15,7 +15,6 @@ class Settings:
     db_name: str = "inventory"
     jwks_url: str | None = None
     issuer: str = "https://identity.cimh.internal"
-    audience: str = "cimh-stores"
     # Sync HTTP (TAD §4.5): catalog (product snapshots, admin fee), inventory (availability, picks),
     # identity (account summary at submission, file-access checks). Service token from identity-svc.
     identity_url: str | None = None
@@ -31,9 +30,8 @@ class Settings:
             mongo_url=read_secret("MONGO_URL"),
             redis_url=read_secret("REDIS_URL"),
             db_name=env("MONGO_DB", cls.db_name),
-            jwks_url=env("JWKS_URL"),
+            jwks_url=env("JWKS_URL"),  # one URL, or several with commas: first that answers
             issuer=env("JWT_ISSUER", cls.issuer),
-            audience=env("JWT_AUDIENCE", cls.audience),
             identity_url=env("IDENTITY_URL"),
             catalog_url=env("CATALOG_URL"),
             inventory_url=env("INVENTORY_URL"),

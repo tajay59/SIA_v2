@@ -29,7 +29,6 @@ def _service_secrets() -> dict[str, str]:
 @dataclass(frozen=True)
 class Settings:
     issuer: str = "https://identity.cimh.internal"
-    audience: str = "cimh-stores"
     access_ttl: int = 15 * 60
     refresh_ttl: int = 7 * 24 * 3600
     admin_session_ttl: int = 8 * 3600
@@ -57,7 +56,6 @@ class Settings:
         env = os.environ.get
         settings = cls(
             issuer=env("JWT_ISSUER", cls.issuer),
-            audience=env("JWT_AUDIENCE", cls.audience),
             cookie_secure=env("COOKIE_SECURE", "true").lower() != "false",
             cookie_domain=env("COOKIE_DOMAIN") or None,
             private_key_pem=_read_secret("JWT_PRIVATE_KEY"),

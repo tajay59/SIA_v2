@@ -84,7 +84,8 @@ services:
     extends: { file: ../../../deploy/compose.prod.yml, service: identity-svc }
     secrets: !reset []
     image: ${IDENTITY_IMAGE:-cimh/identity-svc:rehearsal}
-    environment: { HIBP_ENABLED: "false" }
+    # AUTH_MODE own: the rehearsal tests the platform (replica set, Kafka, Redis, backup), with identity-svc's own login.
+    environment: { HIBP_ENABLED: "false", AUTH_MODE: own }
     volumes:
       - { type: volume, source: secrets, target: /run/secrets, read_only: true, volume: { subpath: app } }
     deploy: { replicas: 1 }

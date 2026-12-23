@@ -5,7 +5,7 @@
 #   deploy/scripts/make-secrets.sh [secrets-dir]
 #
 # Generated: random passwords per Mongo/Kafka/Redis principal, the Mongo replica-set keyfile, the identity
-# EdDSA signing key and the AES envelope key. Not generated (must be supplied): smtp_password.
+# ES256 (EC P-256) signing key and the AES envelope key. Not generated (must be supplied): smtp_password.
 set -euo pipefail
 
 DIR=${1:-$(cd "$(dirname "$0")/.." && pwd)/secrets}
@@ -36,7 +36,7 @@ for u in redis_identity redis_catalog redis_inventory redis_order redis_document
 done
 
 # identity-svc keys (names match JWT_PRIVATE_KEY_FILE, DATA_KEY_FILE, CODE_PEPPER_FILE, SERVICE_SECRETS_FILE)
-make jwt_private_key openssl genpkey -algorithm ed25519
+make jwt_private_key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
 make data_key sh -c 'openssl rand -base64 32 | tr -d "\n"'
 make code_pepper rand
 # /ops/prometheus behind nginx (INFRASTRUCTURE §8): user "ops"; copy ops_password to the password manager.

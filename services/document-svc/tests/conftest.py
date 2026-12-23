@@ -2,29 +2,28 @@ from __future__ import annotations
 
 import io
 import json
-import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
-from jwt.algorithms import OKPAlgorithm
 
-from cimh_common.auth import JwksCache, TokenVerifier
+from cimh_common.auth import TokenVerifier
 from cimh_common.consumer import envelope_bytes
 from cimh_common.errors import ProblemError
 from cimh_common.outbox import EventEnvelope
+from cimh_common.testing import TokenMint
 from document_svc.clients import unavailable
 from document_svc.config import Settings
 from document_svc.files import ScannerDown
 from document_svc.main import BASE, build_app
 
-KEY = Ed25519PrivateKey.generate()
+# Tokens of the production shape (ES256, `aud` + `roles`), minted from this service's own role names. The
+# emails given to `token` are served by MINT.directory, as the accounts directory does in production.
+MINT = TokenMint()
 SCHEMAS = Path(__file__).resolve().parents[3] / "packages" / "event-schemas" / "schemas"
 # The standard anti-virus test file (not a virus; every scanner reports it as Eicar-Test-Signature).
 EICAR = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
@@ -43,14 +42,9 @@ def _one_page_pdf() -> bytes:
 PDF = _one_page_pdf()
 
 
-async def jwks() -> dict[str, Any]:
-    jwk: dict[str, Any] = OKPAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
-    jwk["kid"] = "k1"
-    return {"keys": [jwk]}
-
-
 def verifier() -> TokenVerifier:
-    return TokenVerifier(JwksCache(jwks), issuer="i", audience="a")
+    v: TokenVerifier = MINT.verifier()
+    return v
 
 
 # Tokens are minted when this module loads and reused all run: an hour, so a slow full run (coverage, ~6 min)
@@ -58,10 +52,7 @@ def verifier() -> TokenVerifier:
 def token(
     role: str, sub: str, email: str = "x@example.org", mfa: bool = True, org: str | None = None
 ) -> dict[str, str]:
-    now = int(time.time())
-    claims = {"iss": "i", "aud": "a", "sub": sub, "role": role, "email": email, "jti": f"j-{sub}-{role}",
-              "iat": now, "exp": now + 3600, "mfa": mfa, "org": org}  # fmt: skip
-    return {"Authorization": "Bearer " + jwt.encode(claims, KEY, algorithm="EdDSA", headers={"kid": "k1"})}
+    return MINT.bearer(role, sub, email=email, mfa=mfa, org=org)
 
 
 USER = token("user", "USRUSER", "u@met.bb", org="ORGMET")
@@ -272,6 +263,7 @@ def make_app(root: Path, orders: MemoryOrders, publisher: MemoryPublisher, scann
     return build_app(
         Settings(data_dir=str(root), **kw),
         token_verifier=verifier(),
+        directory=MINT.directory,
         orders=orders,
         publisher=publisher,
         scanner=scanner,

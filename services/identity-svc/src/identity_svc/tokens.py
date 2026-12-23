@@ -1,8 +1,15 @@
-"""Token issuing (TR-AUTH-1/3/9): EdDSA access tokens, rotating opaque refresh tokens with
-reuse detection, sessions, revocation, JWKS and service tokens.
+"""Token issuing for `AUTH_MODE=own` (dev and CI): identity-svc stands in for the suite's sign-in service.
+
+Access tokens have that service's shape, so every service runs one token check in both modes
+(`cimh_common.auth`): ES256, header `typ: at+jwt` and `kid`, claims `iss`, `sub`, `aud`, `roles`, `org_id`,
+`sid`, `jti`, `iat`, `exp`. No email, no name, no single `role`. One claim is the stand-in's own:
+`mfa: false`, only on the token of an admin who has not finished setting up the second factor.
+
+Also here: rotating opaque refresh tokens with reuse detection, sessions, revocation, JWKS and service
+tokens.
 
 Redis keys (all with TTLs):
-  sess:<sid>            JSON {sub, role, mfa, exp}   session; absolute expiry (admins 8 h)
+  sess:<sid>            JSON {sub, mfa, exp, app}    session; absolute expiry (admins 8 h)
   user_sess:<sub>       SET of sids                  for "revoke all"
   rt:<sha256(token)>    sid                          current refresh token (single use)
   rt_used:<sha256>      sub                          used refresh tokens, for reuse detection
@@ -22,17 +29,55 @@ from typing import Any
 
 import jwt
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from jwt.algorithms import OKPAlgorithm
+from cryptography.hazmat.primitives.asymmetric import ec
+from jwt.algorithms import ECAlgorithm
 
+from cimh_common.auth import (
+    ACCESS_TOKEN_TYP,
+    ALGORITHM,
+    AUD_SHOP,
+    AUD_SIA,
+    ROLE_CLIENT,
+    ROLE_SERVICE,
+    ROLE_SIA_ADMIN,
+    SERVICE_AUDIENCE,
+)
 from cimh_common.ids import ulid
 
 from .config import Settings
 
+# The stand-in has one staff role name to give: v2 has one staff role, and the three names the sign-in
+# service knows give the same rights here (cimh_common.auth.role_for).
+STAND_IN_STAFF_ROLE = "storekeeper"
 
-def _kid(public_key: Ed25519PublicKey) -> str:
-    raw = public_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+def _kid(public_key: ec.EllipticCurvePublicKey) -> str:
+    raw = public_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def _is_p256(key: Any) -> bool:
+    if not isinstance(key, ec.EllipticCurvePrivateKey | ec.EllipticCurvePublicKey):
+        return False
+    return isinstance(key.curve, ec.SECP256R1)
+
+
+def app_for(account_role: str) -> str:
+    """The app a stand-in session is for. The login call does not say yet, so it follows the account: staff and
+    admins get an SIA token, customers a SHOP token (what each could do before this shape)."""
+    return AUD_SIA if account_role in ("staff", "admin") else AUD_SHOP
+
+
+def roles_for(account_role: str, app: str) -> list[str]:
+    """The `roles` claim for an account in an app, in the sign-in service's names. Empty = no access there."""
+    if app == AUD_SHOP:
+        return [ROLE_CLIENT]
+    if app == AUD_SIA:
+        if account_role == "admin":
+            return [ROLE_SIA_ADMIN]
+        if account_role == "staff":
+            return [STAND_IN_STAFF_ROLE]
+    return []
 
 
 def _sha(token: str) -> str:
@@ -57,29 +102,34 @@ class KeyRing:
     def __init__(self, private_pem: str | None, previous_public_pems: str | None = None) -> None:
         if private_pem:
             key = serialization.load_pem_private_key(private_pem.encode(), password=None)
-            if not isinstance(key, Ed25519PrivateKey):
-                raise ValueError("JWT_PRIVATE_KEY must be an Ed25519 key")
-            self.private = key
+            if not isinstance(key, ec.EllipticCurvePrivateKey) or not _is_p256(key):
+                raise ValueError(
+                    "JWT_PRIVATE_KEY must be an EC P-256 key (ES256): "
+                    "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256"
+                )
+            self.private: ec.EllipticCurvePrivateKey = key
         else:  # dev/test only: an ephemeral key (tokens die with the process)
-            self.private = Ed25519PrivateKey.generate()
+            # ES256 is ECDSA on P-256 by definition (RFC 7518); the token format fixes the curve.
+            # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
+            self.private = ec.generate_private_key(ec.SECP256R1())
         self.kid = _kid(self.private.public_key())
-        self.public_keys: list[Ed25519PublicKey] = [self.private.public_key()]
+        self.public_keys: list[ec.EllipticCurvePublicKey] = [self.private.public_key()]
         for block in (previous_public_pems or "").split("-----END PUBLIC KEY-----"):
             if "BEGIN PUBLIC KEY" in block:
                 pub = serialization.load_pem_public_key((block + "-----END PUBLIC KEY-----").encode())
-                if isinstance(pub, Ed25519PublicKey):
+                if isinstance(pub, ec.EllipticCurvePublicKey) and _is_p256(pub):
                     self.public_keys.append(pub)
 
     def jwks(self) -> dict[str, Any]:
         keys = []
         for pub in self.public_keys:
-            jwk: dict[str, Any] = OKPAlgorithm.to_jwk(pub, as_dict=True)
-            jwk.update(kid=_kid(pub), use="sig", alg="EdDSA")
+            jwk: dict[str, Any] = ECAlgorithm.to_jwk(pub, as_dict=True)
+            jwk.update(kid=_kid(pub), use="sig", alg=ALGORITHM)
             keys.append(jwk)
         return {"keys": keys}
 
     def sign(self, claims: dict[str, Any]) -> str:
-        return jwt.encode(claims, self.private, algorithm="EdDSA", headers={"kid": self.kid})
+        return jwt.encode(claims, self.private, algorithm=ALGORITHM, headers={"kid": self.kid, "typ": ACCESS_TOKEN_TYP})
 
 
 class TokenService:
@@ -88,20 +138,23 @@ class TokenService:
         self.keys = keys
         self.redis = redis
 
-    def _access(self, account: dict[str, Any], sid: str, mfa: bool, now: int) -> str:
-        claims = {
+    def _access(self, account: dict[str, Any], sid: str, mfa: bool, now: int, app: str) -> str:
+        roles = roles_for(account["role"], app)
+        if not roles:
+            raise TokenError("NO_ACCESS")
+        claims: dict[str, Any] = {
             "iss": self.s.issuer,
-            "aud": self.s.audience,
             "sub": account["id"],
-            "role": account["role"],
-            "email": account["email"],
-            "org": account.get("organisationId"),
+            "aud": app,
+            "roles": roles,
+            "org_id": account.get("organisationId"),
             "sid": sid,
-            "mfa": mfa,
             "jti": ulid(),
             "iat": now,
             "exp": now + self.s.access_ttl,
         }
+        if not mfa:
+            claims["mfa"] = False  # the stand-in's own claim; cimh_common.auth.Principal.mfa
         return self.keys.sign(claims)
 
     async def _new_refresh(self, sid: str, ttl: int) -> str:
@@ -109,16 +162,18 @@ class TokenService:
         await self.redis.set(f"rt:{_sha(token)}", sid, ex=ttl)
         return token
 
-    async def start_session(self, account: dict[str, Any], *, mfa: bool) -> IssuedTokens:
+    async def start_session(self, account: dict[str, Any], *, mfa: bool, app: str | None = None) -> IssuedTokens:
         now = int(time.time())
         sid = ulid()
+        app = app or app_for(account["role"])
+        access = self._access(account, sid, mfa, now, app)  # refuses before anything is stored
         ttl = self.s.admin_session_ttl if account["role"] == "admin" else self.s.refresh_ttl
-        session = {"sub": account["id"], "exp": now + ttl, "mfa": mfa}
+        session = {"sub": account["id"], "exp": now + ttl, "mfa": mfa, "app": app}
         await self.redis.set(f"sess:{sid}", json.dumps(session), ex=ttl)
         await self.redis.sadd(f"user_sess:{account['id']}", sid)
         await self.redis.expire(f"user_sess:{account['id']}", self.s.refresh_ttl)
         refresh = await self._new_refresh(sid, min(ttl, self.s.refresh_ttl))
-        return IssuedTokens(self._access(account, sid, mfa, now), refresh, self.s.access_ttl, sid)
+        return IssuedTokens(access, refresh, self.s.access_ttl, sid)
 
     async def refresh(self, refresh_token: str, load_account: Any) -> tuple[IssuedTokens, dict[str, Any]]:
         """Rotate. A reused token revokes every session of its user (TOKEN_REUSE)."""
@@ -144,8 +199,13 @@ class TokenService:
         remaining = session["exp"] - now
         if remaining <= 0:
             raise TokenError("SESSION_EXPIRED")
+        # A session from before the app was recorded, or an account whose role changed (that revokes its
+        # sessions, so this is defence in depth): the app follows the account.
+        app = session.get("app")
+        if not app or not roles_for(account["role"], app):
+            app = app_for(account["role"])
+        access = self._access(account, sid, bool(session.get("mfa")), now, app)
         new_refresh = await self._new_refresh(sid, min(remaining, self.s.refresh_ttl))
-        access = self._access(account, sid, bool(session.get("mfa")), now)
         return IssuedTokens(access, new_refresh, self.s.access_ttl, sid), account
 
     async def mark_session_mfa(self, sid: str) -> None:
@@ -181,9 +241,10 @@ class TokenService:
         now = int(time.time())
         claims = {
             "iss": self.s.issuer,
-            "aud": self.s.audience,
             "sub": f"svc:{service}",
-            "role": "service",
+            "aud": SERVICE_AUDIENCE,
+            "roles": [ROLE_SERVICE],
+            "scope": "",
             "jti": ulid(),
             "iat": now,
             "exp": now + self.s.service_token_ttl,

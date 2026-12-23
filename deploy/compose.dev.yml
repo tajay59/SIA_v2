@@ -81,6 +81,7 @@ services:
     command: ["gunicorn", "identity_svc.main:build_app()", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000",
               "-w", "1", "--access-logfile", "-", "--worker-tmp-dir", "/tmp"]
     environment:
+      AUTH_MODE: own                  # dev and CI: identity-svc signs people in itself (the stand-in)
       ALLOW_EPHEMERAL_KEYS: "true"
       # Fixed dev-only data key: with a throw-away one, every restart made stored MFA secrets unreadable
       # (login 500 InvalidTag). Never used outside the dev stack.
@@ -164,6 +165,7 @@ services:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       SERVICE_SECRET: dev-catalog-secret
       MEDIA_ROOT: /srv/sia-data
@@ -187,6 +189,7 @@ services:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
+      AUTH_MODE: own
       PUSH_RECONCILE_SECONDS: "10"
       LOG_LEVEL: DEBUG
     ports: ["127.0.0.1:18007:8000"]
@@ -249,6 +252,7 @@ services:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
       DOCUMENT_URL: http://document-svc:8000
@@ -308,6 +312,7 @@ services:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
       INVENTORY_URL: http://inventory-svc:8000
@@ -383,6 +388,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       ORDER_URL: http://order-svc:8000
       SERVICE_SECRET: dev-document-secret

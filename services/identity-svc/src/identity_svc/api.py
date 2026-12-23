@@ -235,7 +235,7 @@ IfMatch = Annotated[str | None, Header(alias="If-Match")]
 Limit = Annotated[int | None, Query(ge=1, le=100)]
 
 # Internal endpoints: who may call them (least privilege, pen test 2026-11).
-FROM_ACCOUNT_LOOKUP_SERVICES = require_services("catalog", "notification", "order")
+FROM_ACCOUNT_LOOKUP_SERVICES = require_services("catalog", "document", "notification", "order")
 
 router = APIRouter()
 

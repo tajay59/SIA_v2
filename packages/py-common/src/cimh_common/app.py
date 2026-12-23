@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from .auth import TokenVerifier
+from .auth import Directory, TokenVerifier
 from .errors import install_error_handlers
 from .ids import ulid
 from .logging import configure_logging, trace_id_var
@@ -36,6 +36,7 @@ def create_app(
     version: str = "0.0.0",
     root_path: str = "",
     token_verifier: TokenVerifier | None = None,
+    directory: Directory | None = None,
     readiness_checks: dict[str, ReadinessCheck] | None = None,
     log_level: str = "INFO",
     configure_logs: bool = True,
@@ -45,6 +46,7 @@ def create_app(
     app = FastAPI(title=service, version=version, root_path=root_path)
     app.state.service = service
     app.state.token_verifier = token_verifier
+    app.state.directory = directory  # the caller's email comes from here (cimh_common.authz)
     app.state.readiness_checks = dict(readiness_checks or {})
     metrics = ServiceMetrics(service)
     app.state.metrics = metrics

@@ -9,12 +9,16 @@ Usage:
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from fastapi import Request
 
-from .auth import Principal, Role, TokenVerifier, check_csrf, extract_tokens
+from .auth import Directory, Principal, Role, TokenVerifier, check_csrf, extract_tokens
 from .errors import ProblemError, forbidden, not_found, unauthorized
+
+log = logging.getLogger("cimh.authz")
 
 
 def _verifier(request: Request) -> TokenVerifier:
@@ -39,6 +43,23 @@ async def _first_valid(verifier: TokenVerifier, tokens: list[str]) -> Principal:
     raise first or unauthorized()
 
 
+async def _with_email(request: Request, principal: Principal) -> Principal:
+    """Add the caller's email from the accounts directory (`create_app(directory=...)`): the token has none.
+
+    It names people in audit entries and decides `require_requester`. A lookup that fails does not fail the
+    request: the email stays empty with `email_known` False, and only `require_requester` refuses then.
+    """
+    directory: Directory | None = getattr(request.app.state, "directory", None)
+    if directory is None or principal.role == "service":
+        return principal
+    try:
+        account = await directory(principal.sub)
+    except Exception as exc:
+        log.warning("accounts directory did not answer (%s)", type(exc).__name__)
+        return principal
+    return replace(principal, email=str((account or {}).get("email") or ""), email_known=True)
+
+
 async def _token_principal(request: Request) -> Principal | None:
     """The verified token's principal, or None without a token. No role or MFA rules: building block only."""
     tokens, from_cookie = extract_tokens(request)
@@ -47,6 +68,7 @@ async def _token_principal(request: Request) -> Principal | None:
     principal = await _first_valid(_verifier(request), tokens)
     if from_cookie:
         check_csrf(request)
+    principal = await _with_email(request, principal)
     request.state.principal = principal
     return principal
 
@@ -138,8 +160,14 @@ def require_services(*names: str) -> Callable[[Request], Awaitable[Principal]]:
 
 
 async def require_requester(request: Request) -> Principal:
-    """Cart and request-submission endpoints: role `user`, not a @cimh.edu.bb account."""
+    """Cart and request-submission endpoints: role `user`, not a @cimh.edu.bb account.
+
+    The email comes from the accounts directory. If it could not be read the rule cannot be applied, and the
+    answer is 503, not a guess.
+    """
     principal = await require_roles("user")(request)
+    if not principal.email_known:
+        raise ProblemError(503, "DEPENDENCY_UNAVAILABLE", "Account lookup unavailable; try again shortly")
     if principal.is_cimh:
         raise forbidden("CIMH accounts cannot request items", code="CIMH_CANNOT_REQUEST")
     return principal

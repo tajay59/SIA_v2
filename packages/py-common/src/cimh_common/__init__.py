@@ -3,7 +3,7 @@
 Modules:
     errors    RFC 9457 problem responses and stable error codes (API README §4)
     ids       ULID and prefixed id generation
-    auth      EdDSA JWT verification against identity's JWKS + Redis revocation
+    auth      ES256 JWT verification against the issuer's JWKS; role from `aud` + `roles`
     authz     FastAPI dependencies for roles, ownership and CIMH restrictions
     outbox    Outbox event model, write helper and relay loop (TAD §5)
     consumer  Idempotent Kafka consumer with retry/DLQ routing (TAD §5)
