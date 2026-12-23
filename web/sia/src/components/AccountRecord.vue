@@ -150,7 +150,7 @@ async function erase() {
   if (!a) return
   busy.value = true
   try {
-    await call(() => identity.POST('/admin/accounts/{accountId}/erase', { params: params(a), body: { reason: eraseReason.value.trim() } }))
+    await call(() => identity.POST('/admin/accounts/{accountId}/erase', { params: params(a), body: { reason: eraseReason.value.trim(), email: eraseConfirm.value.trim() } }))
     eraseOpen.value = false
     notify.toast('Account erased', 'success')
     emit('erased', a.id)

@@ -406,7 +406,8 @@ const detailsLine = computed(() => {
               undone. Download your data first if you want a copy.
             </p>
             <v-alert v-if="eraseError" type="error" variant="tonal" density="compact">{{ eraseError }}</v-alert>
-            <PasswordField v-model="erasePassword" label="Your password" name="erase-password" autocomplete="current-password" :rules="[(v: unknown) => !!v || 'Required']" />
+            <v-text-field v-if="suite" v-model="erasePassword" label="Your email address" name="erase-email" type="email" autocomplete="email" hint="Type this account's email address to confirm" persistent-hint :rules="[(v: unknown) => !!v || 'Required']" />
+            <PasswordField v-else v-model="erasePassword" label="Your password" name="erase-password" autocomplete="current-password" :rules="[(v: unknown) => !!v || 'Required']" />
             <div class="row-end">
               <v-btn variant="text" @click="eraseOpen = false">Cancel</v-btn>
               <v-btn type="submit" color="error" :loading="eraseBusy">Ask to delete</v-btn>
