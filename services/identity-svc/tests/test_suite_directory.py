@@ -235,7 +235,9 @@ def test_erasing_an_account_ends_its_sessions(suite: SuiteCtx) -> None:  # noqa:
     suite.sign_in("sia")
     admin = {"Authorization": "Bearer " + suite.provider.mint.token("admin", "ADM1"), "If-Match": "2"}
     r = suite.browser("sia", new=True).post(
-        suite.url(f"/admin/accounts/{SUB}/erase"), json={"reason": "asked for it"}, headers=admin
+        suite.url(f"/admin/accounts/{SUB}/erase"),
+        json={"reason": "asked for it", "email": "ada@example.org"},
+        headers=admin,
     )
     assert r.status_code == 204, r.text
     assert suite.docs() == []

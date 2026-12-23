@@ -70,6 +70,9 @@ ROLE_RANK = {"user": 1, "staff": 2, "admin": 3}
 SIGNIN_ACTOR = {"id": "svc:identity", "name": "identity-svc", "role": "service"}
 SIGNIN_REASON = "Signed in through the sign-in service"
 UNKNOWN_COUNTRY = "ZZ"  # ISO 3166 user-assigned code: not known yet
+# On a directory entry: when the sign-in service said the person's account no longer exists there. The
+# retention job removes the entry's personal data a fixed time after this (jobs.py).
+GONE_FIELD = "suite.goneAt"
 
 
 def sha256(value: str) -> str:
@@ -371,6 +374,20 @@ class Directory:
             upsert=True,
         )
 
+    async def mark_gone(self, sub: str, at: datetime | None = None) -> bool:
+        """Note on the entry that the person's account no longer exists at the sign-in service.
+
+        True when this call set the mark. The first mark stands (the same news arriving twice must not start
+        the retention period again); an entry that is unknown or already erased is left alone. Nothing else on
+        the entry changes: its data stays until the retention job removes it.
+        """
+        when = at or utcnow()
+        res = await self.accounts.update_one(
+            {"id": sub, "deletedAt": {"$exists": False}, GONE_FIELD: {"$exists": False}},
+            {"$set": {GONE_FIELD: when, "updatedAt": when}, "$inc": {"version": 1}},
+        )
+        return bool(res.modified_count)
+
     async def record_roles(self, sub: str, audience: str, roles: list[str], org_id: str | None) -> None:
         """Roles and organisation as a later token of the same person states them (a refresh re-reads them)."""
         acc = await self.accounts.find_one({"id": sub})
@@ -454,9 +471,14 @@ class Directory:
                 changes[f"suite.roles.{principal.audience}"] = list(principal.roles)
             if suite.get("emailVerified") != bool(id_claims.get("email_verified")):
                 changes["suite.emailVerified"] = bool(id_claims.get("email_verified"))
-            if not changes:
+            # A sign-in proves the account exists at the sign-in service: a "gone" mark was wrong, and
+            # leaving it would have the retention job erase a live person's entry.
+            gone = bool(suite.get("goneAt"))
+            if not changes and not gone:
                 return dict(acc)
             update: dict[str, Any] = {"$set": {**changes, "updatedAt": now}, "$inc": {"version": 1}}
+            if gone:
+                update["$unset"] = {GONE_FIELD: ""}
             if "status" in changes:  # the sign-in service decides who is active
                 entry = {
                     "from": acc.get("status"),
@@ -799,6 +821,13 @@ class SessionService:
         if n:
             self.on_event(f"session_ended_{reason}", "-")
         return n
+
+    async def account_gone(self, sub: str, at: datetime | None = None) -> bool:
+        """The sign-in service no longer has this person's account: end their sessions here and mark the
+        directory entry, which starts its retention period. True when the entry was marked by this call.
+        Safe to call again for the same person."""
+        await self.end_by_subject(sub, reason="account_gone")
+        return await self.directory.mark_gone(sub, at or self.now())
 
     async def backchannel_logout(self, logout_token: str) -> int:
         """Raises `InvalidLogoutToken`, or `ProviderUnavailable` when the token cannot be checked right now.
