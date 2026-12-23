@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 
@@ -78,6 +79,18 @@ def _oidc_clients() -> dict[str, OidcClient]:
     return out
 
 
+def _suite_api() -> dict[str, Any]:
+    """The settings of the sign-in service's internal API (`suite_api.py`)."""
+    env = os.environ.get
+    return {
+        "suite_api_urls": _list(env("SUITE_API_URL")),
+        "suite_api_audience": (env("SUITE_API_AUDIENCE") or Settings.suite_api_audience).strip(),
+        "service_token_urls": _list(env("SERVICE_TOKEN_URL")),
+        "service_client_id": (env("SERVICE_CLIENT_ID") or Settings.service_client_id).strip(),
+        "service_client_secret": _read_secret("SERVICE_SECRET"),
+    }
+
+
 @dataclass(frozen=True)
 class Settings:
     issuer: str = "https://identity.cimh.internal"
@@ -147,17 +160,19 @@ class Settings:
                 oidc_token_urls=_list(env("OIDC_TOKEN_URL")),
                 oidc_jwks_urls=_list(env("JWKS_URL")),
                 session_ttl=int(env("SESSION_TTL_SECONDS") or cls.session_ttl),
-                suite_api_urls=_list(env("SUITE_API_URL")),
-                suite_api_audience=(env("SUITE_API_AUDIENCE") or cls.suite_api_audience).strip(),
-                service_token_urls=_list(env("SERVICE_TOKEN_URL")),
-                service_client_id=(env("SERVICE_CLIENT_ID") or cls.service_client_id).strip(),
-                service_client_secret=_read_secret("SERVICE_SECRET"),
+                **_suite_api(),
             )
             settings.require_suite()
             settings.require_suite_api()
             return settings
         settings.require_keys(allow_ephemeral=env("ALLOW_EPHEMERAL_KEYS", "false").lower() == "true")
         return settings
+
+    @classmethod
+    def for_account_checks(cls) -> Settings:
+        """For the processes that only ask the sign-in service about accounts (`account_events`, `jobs`): they
+        sign nobody in and open no session, so they are not given the web apps' client secrets or the data key."""
+        return cls(issuer=os.environ.get("JWT_ISSUER", cls.issuer), **_suite_api())
 
     def require_suite(self) -> None:
         """What `AUTH_MODE=suite` cannot run without. The data key seals the sign-in service's tokens at rest

@@ -49,9 +49,11 @@ from pymongo.errors import DuplicateKeyError
 from cimh_common.auth import ALGORITHM, CIMH_DOMAIN, JwksCache, Principal, TokenVerifier, role_for
 from cimh_common.errors import ProblemError
 from cimh_common.ids import ulid
+from cimh_common.outbox import new_event
 
 from .config import APPS, OidcClient, Settings
 from .security import Envelope
+from .service import user_ref
 
 log = logging.getLogger("identity.sessions")
 
@@ -330,6 +332,12 @@ def split_name(name: str) -> tuple[str, str]:
     return " ".join(words[:-1]), words[-1]
 
 
+def status_event(event_type: str, acc: dict[str, Any], correlation_id: str) -> dict[str, Any]:
+    """The outbox entry for a change of an entry's status; `acc` is the entry as it will be after the change."""
+    evt = new_event(event_type, user_ref(acc), correlation_id=correlation_id, actor_id=SIGNIN_ACTOR["id"])
+    return evt.model_dump(mode="python")
+
+
 class Directory:
     """`accounts` and `organisations` as a directory of people who have signed in (design note §4.1).
 
@@ -418,7 +426,7 @@ class Directory:
         if org_id:
             await self.ensure_organisation(org_id)
         now = utcnow()
-        for _ in range(2):
+        for _ in range(3):
             acc = await self.accounts.find_one({"id": sub})
             if acc is None:
                 other = await self.accounts.find_one({"email": email}, {"_id": 0, "id": 1})
@@ -479,6 +487,7 @@ class Directory:
             update: dict[str, Any] = {"$set": {**changes, "updatedAt": now}, "$inc": {"version": 1}}
             if gone:
                 update["$unset"] = {GONE_FIELD: ""}
+            only_if: dict[str, Any] = {"id": sub}
             if "status" in changes:  # the sign-in service decides who is active
                 entry = {
                     "from": acc.get("status"),
@@ -488,10 +497,18 @@ class Directory:
                     "reason": SIGNIN_REASON,
                 }
                 update["$push"] = {"statusHistory": entry}
+                # Conditional on the status just read, so two sign-ins at once record (and publish) it once.
+                only_if["status"] = acc.get("status")
+                if acc.get("status") == "SUSPENDED":
+                    # The other services stopped acting for this person on `user.suspended`: tell them again.
+                    evt = status_event("user.reactivated", {**acc, **want}, f"signin-{ulid()}")
+                    update["$push"]["outbox"] = evt
             try:
-                await self.accounts.update_one({"id": sub}, update)
+                res = await self.accounts.update_one(only_if, update)
             except DuplicateKeyError as exc:
                 raise AccountConflict(sub) from exc
+            if "status" in only_if and not res.matched_count:
+                continue  # the status changed meanwhile: read the entry again
             return {**acc, **want}
         raise AccountConflict(sub)
 
@@ -549,6 +566,9 @@ class SessionService:
         self.directory = Directory(db)
         self.now = now
         self.on_event: Callable[[str, str], None] = lambda event, role: None
+        # Called with the person's id when the sign-in service ended a session (not a sign-out here): their
+        # account may have changed there. Must return at once and not raise (`account_sync.BackgroundChecks`).
+        self.on_ended_there: Callable[[str], None] = lambda sub: None
         # One verifier per app: a token for SIA must never open a SHOP session, and the other way round.
         self._verifiers = {
             app: TokenVerifier(provider.jwks, issuer=settings.issuer, audiences=(client.audience,))
@@ -756,6 +776,7 @@ class SessionService:
                 # removed, refresh token expired or seen twice): it is over here too, in every app.
                 await self.end_by_sid(str(doc["sid"]), reason="refresh_refused")
                 await self.sessions.delete_one({"id": doc["id"]})
+                self.on_ended_there(str(doc["sub"]))
                 raise SessionEnded() from exc
             # Anything else (a wrong client secret, say) is this deployment's fault, not the person's.
             log.error("refresh refused by the sign-in service: %s", exc.error)
@@ -822,6 +843,29 @@ class SessionService:
             self.on_event(f"session_ended_{reason}", "-")
         return n
 
+    async def expire_access(self, sub: str) -> None:
+        """Make the next call of each of this person's sessions refresh first: their roles or organisation
+        changed, and the access tokens held here still say the old ones.
+
+        A refresh under way may already have been given a token with the old roles, and its lease must not be
+        broken (the rotated refresh token would be lost). So sessions being refreshed are waited for, no longer
+        than a lease lives, and then expired too."""
+        deadline = time.monotonic() + self.s.session_lease_seconds
+        while True:
+            now = self.now()
+            refreshing = await self.sessions.count_documents({"sub": sub, "lease.until": {"$gt": now}})
+            await self.sessions.update_many(
+                {
+                    "sub": sub,
+                    "accessExp": {"$gt": now},
+                    "$or": [{"lease": None}, {"lease.until": {"$lte": now}}],
+                },
+                {"$set": {"accessExp": now}, "$inc": {"version": 1}},
+            )
+            if not refreshing or time.monotonic() >= deadline:
+                return
+            await asyncio.sleep(POLL_SECONDS)
+
     async def account_gone(self, sub: str, at: datetime | None = None) -> bool:
         """The sign-in service no longer has this person's account: end their sessions here and mark the
         directory entry, which starts its retention period. True when the entry was marked by this call.
@@ -833,9 +877,17 @@ class SessionService:
         """Raises `InvalidLogoutToken`, or `ProviderUnavailable` when the token cannot be checked right now.
         A token for a session this service does not hold is still accepted: there is nothing left to end."""
         claims = await self.provider.logout_token_claims(logout_token)
+        sub = claims.get("sub")
         if claims.get("sid"):
-            return await self.end_by_sid(claims["sid"], reason="backchannel")
-        return await self.end_by_subject(claims["sub"], reason="backchannel")
+            if not sub:  # the token need not say whose session it was; the session does
+                doc = await self.sessions.find_one({"sid": claims["sid"]}, {"_id": 0, "sub": 1})
+                sub = doc["sub"] if doc else None
+            n = await self.end_by_sid(claims["sid"], reason="backchannel")
+        else:
+            n = await self.end_by_subject(claims["sub"], reason="backchannel")
+        if sub:
+            self.on_ended_there(sub)
+        return n
 
 
 def _unavailable() -> ProblemError:

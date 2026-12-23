@@ -153,7 +153,10 @@ services:
     image: apache/kafka:3.9.0
     restart: "no"
     entrypoint: ["bash", "/setup/setup.sh"]
-    environment: { BOOTSTRAP: "kafka1:9094,kafka2:9094,kafka3:9094", REPLICATION: "3" }
+    environment:
+      BOOTSTRAP: "kafka1:9094,kafka2:9094,kafka3:9094"
+      REPLICATION: "3"
+      ACCOUNT_EVENTS_TOPIC: ${ACCOUNT_EVENTS_TOPIC:-}
     volumes: ["./kafka:/setup:ro"]
     secrets: [ca.pem, kafka.pem, kafka_admin, kafka_identity, kafka_catalog, kafka_inventory, kafka_order, kafka_document,
               kafka_notification, kafka_media, kafka_relay, kafka_exporter]

@@ -170,6 +170,8 @@ def suite_api_from(s: Settings, *, transport: httpx.AsyncBaseTransport | None = 
     """The client these settings describe, or None when they name no API (tests of other parts)."""
     if not s.suite_api_urls or not s.service_token_urls or not s.service_client_secret:
         return None
+    # httpx logs every request's URL at INFO, and here the URL holds the person's account id.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     tokens = ServiceTokens(
         s.service_token_urls,
         client_id=s.service_client_id,

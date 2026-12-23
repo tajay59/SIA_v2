@@ -15,6 +15,7 @@ from cimh_common.redis_client import redis_client
 from cimh_common.schema_step import check_at_start
 
 from . import security as sec
+from .account_sync import AccountSync, BackgroundChecks
 from .api import router
 from .config import Settings
 from .registrations import router as registrations_router
@@ -56,6 +57,7 @@ def build_app(
     envelope = sec.Envelope(s.data_key_b64)
     session_service: SessionService | None = None
     keys: KeyRing | None = None
+    account_checks: BackgroundChecks | None = None
     tokens: Any
     if suite:
         # No Redis in this mode: sessions live in the database every replica shares, and a deleted session is
@@ -106,6 +108,8 @@ def build_app(
         if not await check_at_start(db, "identity"):  # MONGO_SCHEMA=external: check, change nothing
             await store.ensure_indexes()
         yield
+        if account_checks is not None:
+            await account_checks.close()
 
     app.router.lifespan_context = lifespan
     app.state.metrics.scrape_hooks.append(outbox_backlog_hook(app.state.metrics, {"accounts": db["accounts"]}))
@@ -124,6 +128,10 @@ def build_app(
     app.state.suite_profiles = SuiteProfiles(suite_api, db["organisations"]) if suite else None
     if session_service is not None:
         session_service.on_event = app.state.metrics.security_event
+        if suite_api is not None:
+            account_checks = BackgroundChecks(AccountSync(session_service, suite_api))
+            session_service.on_ended_there = account_checks.start
+    app.state.account_checks = account_checks
     app.include_router(router, prefix=BASE)
     app.include_router(session_router, prefix=BASE)
     app.include_router(registrations_router, prefix=BASE)

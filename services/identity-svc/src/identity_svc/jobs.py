@@ -11,6 +11,9 @@ Jobs:
                       relay has published the tombstone (the outbox lives on the document, so deletion is
                       two-phase). The same for a directory entry whose account at the sign-in service has
                       been gone for > 90 days (`AUTH_MODE=suite`; the session service sets the mark).
+  check_accounts      `AUTH_MODE=suite` with SUITE_API_URL set: asks the sign-in service about a few directory
+                      entries per run, the longest unchecked first (`account_sync.reconcile`). A removed account
+                      is announced by no event, and events can be lost to the topic's retention.
 Every job is idempotent and bounded per run (`batch`), so a crash or a second runner is harmless.
 """
 
@@ -28,6 +31,7 @@ from typing import Any
 
 from cimh_common.outbox import new_event
 
+from .account_sync import ReconcileSettings, account_sync_from_env, reconcile
 from .privacy import strip_account
 from .service import user_ref
 from .sessions import GONE_FIELD
@@ -192,8 +196,15 @@ async def main(once: bool = False) -> None:
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
     await check_at_start(db, "identity")  # MONGO_SCHEMA=external: refuse to start on a mismatch
     jobs = Jobs(Store(db), JobSettings.from_env())
+    sync = account_sync_from_env(db)
+
+    async def check_accounts() -> None:
+        if sync is not None:
+            log.info("accounts checked", extra=await reconcile(sync, ReconcileSettings.from_env()))
+
     if once:
         log.info("jobs done", extra=await jobs.run_all())
+        await check_accounts()
         return
 
     interval = float(os.environ.get("JOBS_INTERVAL_SECONDS", "900"))
@@ -209,6 +220,10 @@ async def main(once: bool = False) -> None:
                 log.info("jobs done", extra=await jobs.run_all())
             except Exception:
                 log.exception("jobs failed")
+            try:
+                await check_accounts()
+            except Exception as exc:  # no traceback: it could quote a person's entry
+                log.error("account check run failed: %s", type(exc).__name__)
         # Keep the lock for the interval: only one runner per interval, even with several replicas.
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=interval)
