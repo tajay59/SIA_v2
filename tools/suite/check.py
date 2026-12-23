@@ -3,6 +3,7 @@
     python tools/suite/check.py               both hosts up: sign-in at all four gateways, then one request from
                                               the catalogue to its generated document, alternating between the hosts
     python tools/suite/check.py --host1-down  host 1 stopped: what host 2 must still do, and the one thing it cannot
+    python tools/suite/check.py --taken-over  then host 2 also runs the background processes: everything works again
 
 Steps that pass from one host to the other are on purpose: sessions, idempotency keys, files and images must not
 live on a host.
@@ -190,37 +191,39 @@ def pages_and_sign_in(host: str, shop: str, sia: str) -> tuple[Browser, Browser]
     return out[0], out[1]
 
 
-def one_request(client: Browser, staff: Browser) -> dict[str, str]:
-    """Catalogue, stock, a Pro Bono request and its document, each step on the other host than the one before."""
+def one_request(client: Browser, staff: Browser, one: tuple[str, str], two: tuple[str, str]) -> dict[str, str]:
+    """Catalogue, stock, a Pro Bono request and its document, each step on the other host than the one before.
+    `one` and `two` are each host's SHOP and SIA (the same host twice when only one is up)."""
+    (shop1, sia1), (shop2, sia2) = one, two
     run = uuid.uuid4().hex[:6]
-    r = staff.ask("POST", f"{SIA1}{CATALOG}/products", {"name": f"Harness gauge {run}", "type": "MET",
+    r = staff.ask("POST", f"{sia1}{CATALOG}/products", {"name": f"Harness gauge {run}", "type": "MET",
                   "department": "Met", "sellable": True, "probono": True, "threshold": 0})  # fmt: skip
     if not check(r.status == 201, "staff makes a product (host 1)", r):
         return {}
     product = r.json()["id"]
-    r = staff.upload(f"{SIA2}{CATALOG}/products/{product}/images", {}, "gauge.png", png(), "image/png", "files")
+    r = staff.upload(f"{sia2}{CATALOG}/products/{product}/images", {}, "gauge.png", png(), "image/png", "files")
     check(r.status in (200, 201, 202), "its photo is uploaded (host 2)", r)
 
     def photo() -> str | None:
-        images = staff.ask("GET", f"{SIA1}{CATALOG}/products/{product}").json().get("images") or []
+        images = staff.ask("GET", f"{sia1}{CATALOG}/products/{product}").json().get("images") or []
         return next((str(i["url"]) for i in images if i.get("url")), None)
 
     url = wait_for(photo, "the photo is processed (database, broker, media-worker)")
     if url:
-        for site in (SHOP1, SHOP2):
+        for site in (shop1, shop2):
             r = Browser().ask("GET", site + url)
             check(r.status == 200 and r.body[8:12] == b"WEBP", f"the photo is served at {site}", r)
 
-    site = staff.ask("POST", f"{SIA2}{INVENTORY}/sites", {"name": f"Harness site {run}", "country": "BB"}).json()
-    place = staff.ask("POST", f"{SIA1}{INVENTORY}/sites/{site['barcode']}/locations", {"name": "Bay 1"}).json()
-    r = staff.ask("POST", f"{SIA2}{INVENTORY}/locations/{place['barcode']}/shelves", {"count": 1})
+    site = staff.ask("POST", f"{sia2}{INVENTORY}/sites", {"name": f"Harness site {run}", "country": "BB"}).json()
+    place = staff.ask("POST", f"{sia1}{INVENTORY}/sites/{site['barcode']}/locations", {"name": "Bay 1"}).json()
+    r = staff.ask("POST", f"{sia2}{INVENTORY}/locations/{place['barcode']}/shelves", {"count": 1})
     check(r.status == 201, "site, location and shelf (both hosts)", r)
     shelf = r.json()["items"][0]["barcode"]
-    r = staff.ask("POST", f"{SIA1}{INVENTORY}/labels", {"productId": product, "quantity": 1})
+    r = staff.ask("POST", f"{sia1}{INVENTORY}/labels", {"productId": product, "quantity": 1})
     check(r.status == 201 and bool(r.json().get("fileId")), "unit label with its PDF (inventory calls document-svc)", r)
     unit, key = r.json()["barcodes"][0], once()
-    first = staff.ask("POST", f"{SIA1}{INVENTORY}/stow", {"unit": unit, "shelf": shelf}, key)
-    again = staff.ask("POST", f"{SIA2}{INVENTORY}/stow", {"unit": unit, "shelf": shelf}, key)
+    first = staff.ask("POST", f"{sia1}{INVENTORY}/stow", {"unit": unit, "shelf": shelf}, key)
+    again = staff.ask("POST", f"{sia2}{INVENTORY}/stow", {"unit": unit, "shelf": shelf}, key)
     check(first.status == 200, "the unit is stowed (host 1)", first)
     check(
         again.status == 200 and again.json() == first.json(),
@@ -228,10 +231,10 @@ def one_request(client: Browser, staff: Browser) -> dict[str, str]:
         again,
     )
     wait_for(
-        lambda: Browser().ask("GET", f"{SHOP2}{CATALOG}/products/{product}").json().get("inStock"), "SHOP says in stock"
+        lambda: Browser().ask("GET", f"{shop2}{CATALOG}/products/{product}").json().get("inStock"), "SHOP says in stock"
     )
 
-    r = client.ask("PUT", f"{SHOP1}{ORDERS}/cart/lines/{product}", {"qty": 1})
+    r = client.ask("PUT", f"{shop1}{ORDERS}/cart/lines/{product}", {"qty": 1})
     check(r.status == 200, "the customer puts it in the cart (host 1)", r)
     ship_to = {
         "line1": "Husbands",
@@ -241,7 +244,7 @@ def one_request(client: Browser, staff: Browser) -> dict[str, str]:
         "lastname": "User",
         "email": EMAIL[CLIENT],
     }
-    r = client.ask("POST", f"{SHOP2}{ORDERS}/requests", {"currency": "BBD", "shipTo": ship_to}, once())
+    r = client.ask("POST", f"{shop2}{ORDERS}/requests", {"currency": "BBD", "shipTo": ship_to}, once())
     if not check(r.status == 201, "and sends the request (host 2)", r):
         return {}
     rid = r.json()["requests"][0]["id"]
@@ -250,26 +253,26 @@ def one_request(client: Browser, staff: Browser) -> dict[str, str]:
         version = staff.ask("GET", f"{site}{ORDERS}/requests/{rid}").json()["version"]
         return staff.ask("POST", f"{site}{ORDERS}/requests/{rid}/{action}", body, {"If-Match": str(version)})
 
-    r = act(SIA1, "approve")
+    r = act(sia1, "approve")
     check(r.status == 200, "staff approve it (host 1)", r)
 
     def held() -> bool:
-        line = staff.ask("GET", f"{SIA2}{ORDERS}/requests/{rid}").json()["lines"][0]
+        line = staff.ask("GET", f"{sia2}{ORDERS}/requests/{rid}").json()["lines"][0]
         return bool((line.get("reservation") or {}).get("status") == "RESERVED")
 
     wait_for(held, "the unit is reserved (order-svc, broker, inventory-svc and back)")
 
     r = staff.upload(
-        f"{SIA1}{DOCUMENTS}/files", {"requestId": rid, "kind": "upload"}, "note.pdf", pdf(), "application/pdf"
+        f"{sia1}{DOCUMENTS}/files", {"requestId": rid, "kind": "upload"}, "note.pdf", pdf(), "application/pdf"
     )
     if check(r.status == 201, "staff add a file, scanned by ClamAV (host 1)", r):
         fid = r.json()["id"]
-        r = client.ask("GET", f"{SHOP2}{DOCUMENTS}/files/{fid}")
+        r = client.ask("GET", f"{shop2}{DOCUMENTS}/files/{fid}")
         check(r.status == 200 and r.body == pdf(), "and the customer reads it at host 2", r)
-        r = Browser().ask("GET", f"{SHOP2}{DOCUMENTS}/files/{fid}")
+        r = Browser().ask("GET", f"{shop2}{DOCUMENTS}/files/{fid}")
         check(r.status == 401, "nobody else can", r)
     r = staff.upload(
-        f"{SIA2}{DOCUMENTS}/files", {"requestId": rid, "kind": "upload"}, "bad.pdf", EICAR, "application/pdf"
+        f"{sia2}{DOCUMENTS}/files", {"requestId": rid, "kind": "upload"}, "bad.pdf", EICAR, "application/pdf"
     )
     check(
         r.status == 422 and r.json().get("code") == "FILE_INFECTED",
@@ -277,21 +280,21 @@ def one_request(client: Browser, staff: Browser) -> dict[str, str]:
         r,
     )
 
-    r = staff.ask("POST", f"{SIA2}{ORDERS}/requests/{rid}/picks", {"lineId": "L1", "unit": unit}, once())
+    r = staff.ask("POST", f"{sia2}{ORDERS}/requests/{rid}/picks", {"lineId": "L1", "unit": unit}, once())
     check(r.status == 200, "the unit is picked (host 2)", r)
     box = {"source": "CIMH", "lineIds": ["L1"], "carrier": "HAND", "cost": "0.00", "date": time.strftime("%Y-%m-%d")}
-    r = act(SIA1, "shipments", box)
+    r = act(sia1, "shipments", box)
     check(r.status in (200, 201), "handed over (host 1)", r)
-    r = act(SIA2, "deliver")
+    r = act(sia2, "deliver")
     check(r.status == 200 and r.json()["status"] == "DELIVERED", "delivered (host 2)", r)
 
     def document() -> str | None:
-        files = client.ask("GET", f"{SHOP1}{ORDERS}/requests/{rid}").json().get("files") or []
+        files = client.ask("GET", f"{shop1}{ORDERS}/requests/{rid}").json().get("files") or []
         return next((str(f["id"]) for f in files if f["kind"] == "probono_invoice"), None)
 
     fid = wait_for(document, "the delivery note is generated (document-consumer)")
     if fid:
-        r = client.ask("GET", f"{SHOP2}{DOCUMENTS}/files/{fid}")
+        r = client.ask("GET", f"{shop2}{DOCUMENTS}/files/{fid}")
         check(r.status == 200 and r.body.startswith(b"%PDF-"), "and the customer downloads it (host 2)", r)
     return {"product": product, "request": rid, "photo": url or ""}
 
@@ -363,7 +366,13 @@ def ended_elsewhere() -> None:
 
 
 def main() -> int:
-    if "--host1-down" in sys.argv:
+    if "--taken-over" in sys.argv:
+        print("  (every step runs on host 2, whatever its name says)")
+        client, staff = sign_in(SHOP2, "shop", CLIENT)[0], sign_in(SIA2, "sia", STAFF)[0]
+        made = one_request(client, staff, (SHOP2, SIA2), (SHOP2, SIA2))
+        if made:
+            mail_event(made["request"])
+    elif "--host1-down" in sys.argv:
         client, staff = pages_and_sign_in("host 2", SHOP2, SIA2)
         items = client.ask("GET", f"{SHOP2}{ORDERS}/requests").json()["items"]
         if check(bool(items), "host 2 alone: the customer sees the earlier request"):
@@ -379,7 +388,7 @@ def main() -> int:
     else:
         client, staff = pages_and_sign_in("host 1", SHOP1, SIA1)
         pages_and_sign_in("host 2", SHOP2, SIA2)
-        made = one_request(client, staff)
+        made = one_request(client, staff, (SHOP1, SIA1), (SHOP2, SIA2))
         if made:
             mail_event(made["request"])
         ended_elsewhere()

@@ -50,7 +50,7 @@ full() {
 small() {
   APP_ORIGIN_SHOP=http://localhost:18111 APP_ORIGIN_SIA=http://localhost:18113 \
     MOBILE_APP_LINK=https://sia.example/app/signed-in CSP_CONNECT="ws://localhost:18111 ws://localhost:18113" \
-    SHOP_PORT=18111 SIA_PORT=18113 METRICS_PORT=18131 CLAMD_HOST=host1 \
+    SHOP_PORT=18111 SIA_PORT=18113 METRICS_PORT=18131 CLAMD_HOST="${HOST2_CLAMD:-host1}" \
     docker compose -p stores-small -f "$ROOT/deploy/compose.suite.yml" "$@"
 }
 standins() { docker compose -p stores-standins -f "$HERE/compose.standins.yml" "$@"; }
@@ -219,6 +219,10 @@ if [ "$MODE" != up ]; then
   step "host 1 down: host 2 goes on"
   full --profile workers stop -t 5 >/dev/null 2>&1
   "$PYTHON" "$HERE/check.py" --host1-down || fails=$((fails + 1))
+  step "host 2 takes over the background processes"
+  if HOST2_CLAMD=clamav small --profile workers up -d --wait --wait-timeout 420 >"$WORK/logs/up-takeover.log" 2>&1; then
+    "$PYTHON" "$HERE/check.py" --taken-over || fails=$((fails + 1))
+  else bad "host 2 with the background processes is healthy"; tail -n 20 "$WORK/logs/up-takeover.log"; fi
 fi
 
 step "done"
