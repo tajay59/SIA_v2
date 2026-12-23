@@ -8,12 +8,13 @@
  * (they need a password or a code). Logic: web-app `useProfile` (shared with SIA /profile).
  */
 import {
+  accountUrl,
   AddressDialog,
   countries,
   countryName,
   MAX_ADDRESSES,
   PasswordField,
-
+  suiteMode,
   useProfile,
   useThemeMode,
   VerifyForm,
@@ -25,6 +26,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 definePage({ meta: { guard: 'auth', title: 'Your account' } })
 
+// Suite mode: email, password, two-step verification and sessions are kept by the sign-in service.
+const suite = suiteMode()
 const p = useProfile('/')
 const {
   session,
@@ -271,7 +274,22 @@ const detailsLine = computed(() => {
       </section>
 
       <!-- Sign-in -->
-      <section class="acct-row" aria-labelledby="r-sign">
+      <section v-if="suite" class="acct-row" aria-labelledby="r-sign">
+        <div class="row-head">
+          <div class="row-name">
+            <h2 id="r-sign">Sign-in</h2>
+            <p>Kept on the CIMH sign-in page</p>
+          </div>
+          <div class="row-value">
+            <p class="val-main">{{ account.email }}</p>
+            <p class="val-sub">Change your email, password and two-step verification, and see your sessions, there.</p>
+          </div>
+          <div class="row-btns">
+            <v-btn variant="outlined" :href="accountUrl()">Manage sign-in</v-btn>
+          </div>
+        </div>
+      </section>
+      <section v-else class="acct-row" aria-labelledby="r-sign">
         <div class="row-head">
           <div class="row-name">
             <h2 id="r-sign">Sign-in</h2>

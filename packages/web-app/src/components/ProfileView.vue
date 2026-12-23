@@ -7,6 +7,7 @@
  */
 import { mdiDelete, mdiPencil, mdiPlus } from '@mdi/js'
 import { formatDate } from '@cimh/web-ui'
+import { accountUrl, suiteMode } from '../auth-mode'
 import { useAppName } from '../bootstrap'
 import { countries, countryName } from '../countries'
 import { useProfile } from '../profile'
@@ -21,6 +22,8 @@ import VerifyForm from './VerifyForm.vue'
 const props = defineProps<{ afterLogout: string; showAddresses?: boolean }>()
 const { dark } = useThemeMode()
 const sia = useAppName() === 'sia'
+// Suite mode: email, password, two-step verification and sessions are kept by the sign-in service.
+const suite = suiteMode()
 const {
   session,
   account,
@@ -119,7 +122,18 @@ const {
         <p v-if="addresses.length >= 10" class="t-caption muted">You can save up to 10 addresses.</p>
     </ProfileSection>
 
-    <ProfileSection title="Sign-in">
+    <ProfileSection v-if="suite" title="Sign-in">
+      <div class="row">
+        <div class="stack-sm">
+          <span class="t-label">Email</span>
+          <span class="t-body">{{ account.email }}</span>
+          <span class="t-body muted">Your email, password, two-step verification and sessions are kept on the CIMH sign-in page.</span>
+        </div>
+        <span class="spacer" />
+        <v-btn variant="outlined" class="m3" :href="accountUrl()">Manage sign-in</v-btn>
+      </div>
+    </ProfileSection>
+    <ProfileSection v-else title="Sign-in">
       <div class="stack">
         <div class="row">
           <div class="stack-sm">
