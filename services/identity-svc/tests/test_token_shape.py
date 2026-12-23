@@ -112,8 +112,10 @@ def test_the_own_login_runs_only_where_the_deployment_says_so(monkeypatch: pytes
     monkeypatch.delenv("AUTH_MODE", raising=False)
     with pytest.raises(RuntimeError, match="AUTH_MODE must be set"):
         build_app(settings, configure_logs=False)
+    # `suite` never starts on the stand-in's settings: it needs the data key and its own clients (the session
+    # service; test_suite_*.py).
     monkeypatch.setenv("AUTH_MODE", "suite")
-    with pytest.raises(RuntimeError, match="no AUTH_MODE=suite yet"):
+    with pytest.raises(RuntimeError, match="AUTH_MODE=suite"):
         build_app(settings, configure_logs=False)
 
 

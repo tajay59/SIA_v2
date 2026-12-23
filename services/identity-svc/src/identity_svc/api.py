@@ -26,6 +26,7 @@ from cimh_common.clients import ACCOUNTS_READ, CODES_CLAIM
 from cimh_common.errors import ProblemError, not_found, unauthorized
 
 from .service import ClientCredentialsError, IdentityService, account_view
+from .session_api import suite_logout
 from .tokens import IssuedTokens
 
 Role = Literal["user", "staff", "admin"]
@@ -243,23 +244,35 @@ def own_mode_only() -> None:
         raise not_found()
 
 
+async def own_principal(request: Request) -> Principal | None:
+    """The token's owner where the caller holds a token (`AUTH_MODE=own`). In suite mode the route that asks
+    works from the session cookie instead, and there is no principal to read."""
+    if auth_mode() != "own":
+        return None
+    return await authenticated_principal(request)
+
+
+OWN_ONLY = [Depends(own_mode_only)]
+
 router = APIRouter()
 
 # ---------------------------------------------------------------- auth
+# Registration, codes, the password login, refresh, passwords and MFA are the stand-in for the suite's sign-in
+# service: with AUTH_MODE=suite that service does them and these routes answer 404 (OWN_ONLY).
 
 
-@router.post("/auth/register", status_code=202, tags=["auth"])
+@router.post("/auth/register", status_code=202, tags=["auth"], dependencies=OWN_ONLY)
 async def register(body: RegisterIn, request: Request) -> Response:
     await svc(request).register(body.model_dump(), cid(request))
     return Response(status_code=202)
 
 
-@router.post("/auth/verify", tags=["auth"])
+@router.post("/auth/verify", tags=["auth"], dependencies=OWN_ONLY)
 async def verify(body: VerifyIn, request: Request) -> dict[str, str]:
     return {"status": await svc(request).verify(body.email, body.code, cid(request))}
 
 
-@router.post("/auth/verify/resend", status_code=202, tags=["auth"])
+@router.post("/auth/verify/resend", status_code=202, tags=["auth"], dependencies=OWN_ONLY)
 async def resend(body: EmailIn, request: Request) -> Response:
     try:
         await svc(request).resend_verification(body.email, cid(request))
@@ -270,13 +283,13 @@ async def resend(body: EmailIn, request: Request) -> Response:
     return Response(status_code=202)
 
 
-@router.post("/auth/login", tags=["auth"])
+@router.post("/auth/login", tags=["auth"], dependencies=OWN_ONLY)
 async def login(body: LoginIn, request: Request) -> JSONResponse:
     acc, tokens = await svc(request).login(body.email, body.password, body.totp, client_ip(request), cid(request))
     return await _login_response(request, acc, tokens, body.client == "mobile")
 
 
-@router.post("/auth/refresh", tags=["auth"])
+@router.post("/auth/refresh", tags=["auth"], dependencies=OWN_ONLY)
 async def refresh(request: Request, body: RefreshIn | None = None) -> JSONResponse:
     mobile = bool(body and body.refreshToken)
     # First refresh_token cookie = ours (most specific path; a stray one elsewhere on the host comes later).
@@ -290,38 +303,40 @@ async def refresh(request: Request, body: RefreshIn | None = None) -> JSONRespon
     return await _login_response(request, acc, tokens, mobile)
 
 
-@router.post("/auth/logout", status_code=204, tags=["auth"])
-async def logout(request: Request, me: Principal = Depends(authenticated_principal)) -> Response:
+@router.post("/auth/logout", status_code=204, tags=["auth"], responses={200: {"description": "suite mode"}})
+async def logout(request: Request, me: Principal | None = Depends(own_principal)) -> Response:
+    if me is None:
+        return await suite_logout(request)
     await svc(request).logout(me)
     resp = Response(status_code=204)
     _clear_cookies(resp, request)
     return resp
 
 
-@router.post("/auth/password/forgot", status_code=202, tags=["auth"])
+@router.post("/auth/password/forgot", status_code=202, tags=["auth"], dependencies=OWN_ONLY)
 async def forgot(body: EmailIn, request: Request) -> Response:
     await svc(request).forgot_password(body.email, cid(request))
     return Response(status_code=202)
 
 
-@router.post("/auth/password/reset", status_code=204, tags=["auth"])
+@router.post("/auth/password/reset", status_code=204, tags=["auth"], dependencies=OWN_ONLY)
 async def reset(body: ResetIn, request: Request) -> Response:
     await svc(request).reset_password(body.email, body.code, body.newPassword, cid(request))
     return Response(status_code=204)
 
 
-@router.post("/auth/mfa/setup", tags=["auth"])
+@router.post("/auth/mfa/setup", tags=["auth"], dependencies=OWN_ONLY)
 async def mfa_setup(request: Request, me: Principal = Depends(require_admin_mfa_setup)) -> dict[str, str]:
     return {"otpauthUri": await svc(request).mfa_setup(me)}
 
 
-@router.post("/auth/mfa/confirm", status_code=204, tags=["auth"])
+@router.post("/auth/mfa/confirm", status_code=204, tags=["auth"], dependencies=OWN_ONLY)
 async def mfa_confirm(body: TotpIn, request: Request, me: Principal = Depends(require_admin_mfa_setup)) -> Response:
     await svc(request).mfa_confirm(me, body.totp, cid(request))
     return Response(status_code=204)
 
 
-@router.get("/.well-known/jwks.json", tags=["auth"])
+@router.get("/.well-known/jwks.json", tags=["auth"], dependencies=OWN_ONLY)
 async def jwks(request: Request) -> JSONResponse:
     return JSONResponse(request.app.state.keys.jwks(), headers={"Cache-Control": "public, max-age=600"})
 
@@ -347,13 +362,13 @@ async def patch_me(
     return with_etag(await svc(request).update_me(me, if_match(version), fields, cid(request)))
 
 
-@router.post("/me/email", status_code=202, tags=["me"])
+@router.post("/me/email", status_code=202, tags=["me"], dependencies=OWN_ONLY)
 async def change_email(body: EmailChangeIn, request: Request, me: Principal = Depends(current_principal)) -> Response:
     await svc(request).request_email_change(me, body.newEmail, body.password, cid(request))
     return Response(status_code=202)
 
 
-@router.post("/me/password", status_code=204, tags=["me"])
+@router.post("/me/password", status_code=204, tags=["me"], dependencies=OWN_ONLY)
 async def change_password(
     body: PasswordChangeIn, request: Request, me: Principal = Depends(current_principal)
 ) -> Response:
@@ -429,21 +444,21 @@ async def deny(
     return with_etag(await svc(request).deny(me, accountId, if_match(version), body.reason, cid(request)))
 
 
-@router.post("/admin/accounts/{accountId}/suspend", tags=["admin-accounts"])
+@router.post("/admin/accounts/{accountId}/suspend", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def suspend(
     accountId: str, body: ReasonIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
     return with_etag(await svc(request).suspend(me, accountId, if_match(version), body.reason, cid(request)))
 
 
-@router.post("/admin/accounts/{accountId}/mfa/reset", tags=["admin-accounts"])
+@router.post("/admin/accounts/{accountId}/mfa/reset", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def reset_mfa(
     accountId: str, body: ReasonIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
     return with_etag(await svc(request).reset_mfa(me, accountId, if_match(version), body.reason, cid(request)))
 
 
-@router.post("/admin/accounts/{accountId}/reactivate", tags=["admin-accounts"])
+@router.post("/admin/accounts/{accountId}/reactivate", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def reactivate(
     accountId: str, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
@@ -464,7 +479,7 @@ async def erase(
     return Response(status_code=204)
 
 
-@router.put("/admin/accounts/{accountId}/role", tags=["admin-accounts"])
+@router.put("/admin/accounts/{accountId}/role", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def change_role(
     accountId: str, body: RoleIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
@@ -588,7 +603,7 @@ def _client_credentials(request: Request, form: dict[str, str]) -> tuple[str, st
 @router.post(
     "/internal/token",
     tags=["internal"],
-    dependencies=[Depends(own_mode_only)],
+    dependencies=OWN_ONLY,
     openapi_extra={"requestBody": TOKEN_REQUEST_BODY},
 )
 async def token(request: Request) -> JSONResponse:
@@ -627,7 +642,7 @@ async def internal_account(
     return await svc(request).internal_account(accountId)
 
 
-@router.get("/internal/codes/{codeRef}", tags=["internal"], dependencies=[Depends(own_mode_only)])
+@router.get("/internal/codes/{codeRef}", tags=["internal"], dependencies=OWN_ONLY)
 async def internal_code(codeRef: str, request: Request, me: Principal = Depends(MAY_CLAIM_CODES)) -> dict[str, Any]:
     """One-time codes exist only while identity-svc signs people in itself (`AUTH_MODE=own`)."""
     return await svc(request).claim_code(me, codeRef)

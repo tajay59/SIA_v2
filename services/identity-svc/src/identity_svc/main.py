@@ -17,6 +17,8 @@ from . import security as sec
 from .api import router
 from .config import Settings
 from .service import IdentityService
+from .session_api import router as session_router
+from .sessions import Provider, SessionService, SuiteSessionRevoker
 from .store import Store
 from .tokens import KeyRing, TokenService
 
@@ -30,33 +32,46 @@ def build_app(
     redis: Any = None,
     breach_check: sec.BreachCheck | None = None,
     configure_logs: bool = True,
+    provider_transport: Any = None,
 ) -> FastAPI:
     s = settings or Settings.from_env()
-    # The password login, the key ring and the JWKS below are the stand-in for the suite's sign-in service.
-    # They run only where the deployment says so in as many words; nothing falls back to them.
-    if auth_mode() != "own":
-        raise RuntimeError(
-            "identity-svc has no AUTH_MODE=suite yet (the session service is not built); "
-            "its own login runs only with AUTH_MODE=own, which is for dev and CI"
-        )
+    # `own`: the password login, the key ring and the JWKS below are the stand-in for the suite's sign-in
+    # service (dev and CI). `suite`: that service signs people in and this one keeps their sessions
+    # (`sessions.py`). The deployment says which in as many words; nothing falls back to the stand-in.
+    suite = auth_mode() == "suite"
+    if suite:
+        s.require_suite()
     if db is None:
         from pymongo import AsyncMongoClient
 
         if not s.mongo_url:
             raise RuntimeError("MONGO_URL is required")
         db = AsyncMongoClient(s.mongo_url, tz_aware=True)[s.db_name]
-    if redis is None:
-        if not s.redis_url:
-            raise RuntimeError("REDIS_URL is required")
-        redis = redis_client(s.redis_url)
-
-    keys = KeyRing(s.private_key_pem, s.previous_public_keys_pem)
-
-    async def own_jwks() -> dict[str, Any]:
-        return keys.jwks()
-
-    verifier = TokenVerifier(JwksCache(own_jwks), issuer=s.issuer, is_revoked=redis_revocation_check(redis))
     store = Store(db)
+    envelope = sec.Envelope(s.data_key_b64)
+    session_service: SessionService | None = None
+    keys: KeyRing | None = None
+    tokens: Any
+    if suite:
+        # No Redis in this mode: sessions live in the database every replica shares, and a deleted session is
+        # the revocation. No signing key either: the tokens are the sign-in service's.
+        redis = None
+        provider = Provider(s, transport=provider_transport)
+        verifier = TokenVerifier(provider.jwks, issuer=s.issuer)
+        session_service = SessionService(s, db, envelope, provider)
+        tokens = SuiteSessionRevoker(session_service)
+    else:
+        if redis is None:
+            if not s.redis_url:
+                raise RuntimeError("REDIS_URL is required")
+            redis = redis_client(s.redis_url)
+        own_keys = keys = KeyRing(s.private_key_pem, s.previous_public_keys_pem)
+
+        async def own_jwks() -> dict[str, Any]:
+            return own_keys.jwks()
+
+        verifier = TokenVerifier(JwksCache(own_jwks), issuer=s.issuer, is_revoked=redis_revocation_check(redis))
+        tokens = TokenService(s, own_keys, redis)
 
     async def mongo_ok() -> bool:
         res = await db.command("ping")
@@ -76,7 +91,7 @@ def build_app(
         version=os.environ.get("APP_VERSION", "0.1.0"),
         token_verifier=verifier,
         directory=directory,
-        readiness_checks={"mongo": mongo_ok, "redis": redis_ok},
+        readiness_checks={"mongo": mongo_ok} if suite else {"mongo": mongo_ok, "redis": redis_ok},
         configure_logs=configure_logs,
     )
 
@@ -92,10 +107,14 @@ def build_app(
     app.state.identity = IdentityService(
         s,
         store,
-        TokenService(s, keys, redis),
-        sec.Envelope(s.data_key_b64),
+        tokens,
+        envelope,
         breach_check or (sec.hibp_check() if s.hibp_enabled else sec.no_breach_check),
     )
     app.state.identity.on_event = app.state.metrics.security_event
+    app.state.sessions = session_service
+    if session_service is not None:
+        session_service.on_event = app.state.metrics.security_event
     app.include_router(router, prefix=BASE)
+    app.include_router(session_router, prefix=BASE)
     return app
