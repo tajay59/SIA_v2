@@ -7,7 +7,7 @@
  * footer; the logo links home. Customers and visitors get the cart (with a count; visitors log in first)
  * in both bars, as in legacy. Admin announcements sit above everything (AnnouncementBar).
  */
-import { AnnouncementBar, AppNotifier, shopDir, useCart, useSession, useThemeMode } from '@cimh/web-app'
+import { AnnouncementBar, AppNotifier, shopDir, signInUrl, suiteMode, useCart, useSession, useThemeMode } from '@cimh/web-app'
 import logo from '@cimh/web-app/assets/brand/stores-wordmark.svg'
 import logoWhite from '@cimh/web-app/assets/brand/stores-wordmark-dark.svg'
 import {
@@ -40,6 +40,9 @@ const signInPage = computed(() => SIGN_IN_PAGES.includes(route.path))
 // Cart and request pages are tasks: a slim footer, not the four-column directory (critique 2026-11-15).
 const flowPage = computed(() => route.path === '/cart' || route.path.startsWith('/requests'))
 const loginQuery = computed(() => (route.path === '/' || signInPage.value ? {} : { returnTo: route.fullPath }))
+// Suite mode: "Sign in" and "Sign up" leave for the sign-in service (a full page load) and come back here.
+const suite = suiteMode()
+const signIn = computed(() => signInUrl('shop', route.path === '/' || signInPage.value ? undefined : route.fullPath))
 const menu = ref(false)
 const cart = useCart()
 watch(
@@ -99,6 +102,10 @@ async function logout() {
               <v-list-item :prepend-icon="mdiLogout" title="Log out" @click="logout" />
             </v-list>
           </v-menu>
+          <template v-else-if="suite">
+            <v-btn :href="signIn" variant="text">Sign in</v-btn>
+            <v-btn :href="signIn" color="primary" variant="flat">Sign up</v-btn>
+          </template>
           <template v-else>
             <v-btn :to="{ path: '/login', query: loginQuery }" variant="text">Log in</v-btn>
             <v-btn to="/signup" color="primary" variant="flat">Sign up</v-btn>
@@ -131,6 +138,10 @@ async function logout() {
             <v-list-item v-if="session.isLoggedIn" to="/account" title="Profile" :prepend-icon="mdiAccountCircleOutline" @click="menu = false" />
             <v-list-item :title="dark ? 'Light theme' : 'Dark theme'" :prepend-icon="dark ? mdiWhiteBalanceSunny : mdiWeatherNight" @click="toggle" />
             <v-list-item v-if="session.isLoggedIn" title="Log out" :prepend-icon="mdiLogout" @click="logout" />
+            <template v-else-if="suite">
+              <v-list-item :href="signIn" title="Sign in" :prepend-icon="mdiLogin" />
+              <v-list-item :href="signIn" title="Sign up" :prepend-icon="mdiAccountCircleOutline" />
+            </template>
             <template v-else>
               <v-list-item :to="{ path: '/login', query: loginQuery }" title="Log in" :prepend-icon="mdiLogin" @click="menu = false" />
               <v-list-item to="/signup" title="Sign up" :prepend-icon="mdiAccountCircleOutline" @click="menu = false" />

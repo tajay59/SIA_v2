@@ -4,9 +4,10 @@
  * `call()` unwraps an openapi-fetch result: data on success, otherwise an `ApiError` built from the RFC 9457
  * Problem. An expired access token is refreshed once, transparently (cookie rotation), and the request is
  * retried. If the refresh fails, `onSessionExpired` listeners run (the app sends the user to Login with
- * `returnTo`).
+ * `returnTo`). In suite mode (`auth-mode.ts`) nothing is refreshed or retried: a 401 runs the listeners at once.
  */
 import { identityClient, type IdentityComponents, type IdentityPaths } from '@cimh/web-api'
+import { suiteMode } from './auth-mode'
 
 type Schemas = IdentityComponents['schemas']
 export type Account = Schemas['Account']
@@ -71,6 +72,9 @@ export function onSessionExpired(fn: () => void): () => void {
 let refreshing: Promise<boolean> | null = null
 /** One refresh at a time; concurrent 401s wait for the same rotation (reuse would revoke the family). */
 export function refreshSession(): Promise<boolean> {
+  // Suite mode has no refresh call: the session service renews the tokens itself, and a 401 means the
+  // session has ended (SESSION_ENDED). No request, so `call()` goes straight to "sign in again".
+  if (suiteMode()) return Promise.resolve(false)
   refreshing ??= identity
     .POST('/auth/refresh', { body: {} })
     .then((r) => r.response.ok)

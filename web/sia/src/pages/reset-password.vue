@@ -3,7 +3,7 @@ import { AuthCard, ResetForm } from '@cimh/web-app'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-definePage({ meta: { guard: 'public', title: 'Choose a new password', layout: 'bare' } })
+definePage({ meta: { guard: 'public', title: 'Choose a new password', layout: 'bare', ownSignIn: true } })
 const route = useRoute()
 const router = useRouter()
 /** From S-17; "Send a new code" takes it back there, so it is not typed twice. */

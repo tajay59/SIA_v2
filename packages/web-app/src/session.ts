@@ -2,11 +2,15 @@
  * The logged-in account (cookies hold the tokens; JS never sees them). Loaded once at start-up via GET /me.
  * Admins without MFA may only use the MFA setup endpoints, /me and logout (API: 403 MFA_REQUIRED), so
  * `needsMfaSetup` sends them to MFA setup first.
+ *
+ * Suite mode (`auth-mode.ts`): the session service's cookie stands for the tokens. There is no password login,
+ * no refresh and no MFA setup here; logout answers with the sign-in service's sign-out page, which is followed.
  */
 import { readCookie } from '@cimh/web-api'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { type Account, ApiError, call, identity, onSessionExpired, refreshSession } from './api'
+import { browser, signOutTarget, suiteMode } from './auth-mode'
 import { clearDrafts } from './draft'
 
 export type LoginOutcome =
@@ -24,6 +28,26 @@ export const BLOCKING_CODES = new Set([
   'ACCOUNT_LOCKED',
 ])
 
+let dropping: Promise<void> | null = null
+/**
+ * Suite mode, after a 401: the browser still sends the ended session's cookie (scripts cannot remove it), and
+ * every call with it is refused, public pages' too. Logout clears the cookies; its answer is not followed (the
+ * person did not ask to sign out of the sign-in service). One call at a time, however many 401s arrive.
+ */
+function dropEndedSession(): Promise<void> {
+  if (!suiteMode()) return Promise.resolve()
+  dropping ??= Promise.resolve()
+    .then(() => identity.POST('/auth/logout', {}))
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .finally(() => {
+      dropping = null
+    })
+  return dropping
+}
+
 export const useSession = defineStore('session', () => {
   const account = ref<Account | null>(null)
   const loaded = ref(false)
@@ -35,7 +59,8 @@ export const useSession = defineStore('session', () => {
   const isCimh = computed(() => account.value?.isCimh === true)
   /** Customers: role user and not @cimh.edu.bb (those can browse but never request). */
   const isCustomer = computed(() => account.value?.role === 'user' && !isCimh.value)
-  const needsMfaSetup = computed(() => isAdmin.value && account.value?.mfaEnabled !== true)
+  // Suite mode: two-step verification belongs to the sign-in service (this application's copy is never set).
+  const needsMfaSetup = computed(() => !suiteMode() && isAdmin.value && account.value?.mfaEnabled !== true)
   const displayName = computed(() =>
     account.value ? `${account.value.firstname} ${account.value.lastname}`.trim() : '',
   )
@@ -61,9 +86,10 @@ export const useSession = defineStore('session', () => {
       .then((a) => {
         account.value = a
       })
-      .catch((e: unknown) => {
-        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) account.value = null
-        else throw e
+      .catch(async (e: unknown) => {
+        if (!(e instanceof ApiError && (e.status === 401 || e.status === 403))) throw e
+        account.value = null
+        if (e.status === 401) await dropEndedSession()
       })
       .finally(() => {
         loaded.value = true
@@ -91,13 +117,17 @@ export const useSession = defineStore('session', () => {
   }
 
   async function logout(): Promise<void> {
+    let next: string | undefined
     try {
-      await call(() => identity.POST('/auth/logout', {}), { refresh: false })
+      const res: unknown = await call(() => identity.POST('/auth/logout', {}), { refresh: false })
+      // Suite mode answers 200 `{redirectTo}`: the sign-in service's own sign-out page.
+      if (suiteMode() && res && typeof res === 'object') next = signOutTarget((res as { redirectTo?: unknown }).redirectTo)
     } catch {
       // Logging out must always succeed locally; the session expires on its own.
     }
     account.value = null
     clearDrafts() // unsaved form copies must not outlive the person's session on a shared PC
+    if (next) browser.go(next)
   }
 
   function set(a: Account) {
@@ -106,6 +136,7 @@ export const useSession = defineStore('session', () => {
 
   onSessionExpired(() => {
     account.value = null
+    void dropEndedSession()
   })
 
   return {

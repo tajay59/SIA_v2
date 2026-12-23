@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** A-21 log in (as S-16). Customers get the "staff only" screen; admins without MFA go to setup first. */
-import { AuthCard, AuthNotice, LoginForm, safeReturnTo } from '@cimh/web-app'
+import { AuthCard, AuthNotice, LoginForm, safeReturnTo, suiteMode, SuiteSignIn } from '@cimh/web-app'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -8,6 +8,8 @@ definePage({ meta: { guard: 'public', title: 'Log in', layout: 'bare' } })
 
 const route = useRoute()
 const router = useRouter()
+// Suite mode: the sign-in service's pages; this page is the way there and where a failed sign-in returns.
+const suite = suiteMode()
 const NOTICES: Record<string, string> = {
   'password-changed': 'Password changed. Log in with your new password.',
   'mfa-enabled': 'Two-step verification is on. Log in again with a code from your app.',
@@ -21,7 +23,13 @@ function done() {
 </script>
 
 <template>
-  <AuthCard title="Welcome back" subtitle="Stores, inventory and requests for CIMH staff.">
+  <AuthCard v-if="suite" title="Sign in" subtitle="Stores, inventory and requests for CIMH staff.">
+    <SuiteSignIn />
+    <template #footer>
+      <span>Trouble signing in? Ask a SIA administrator.</span>
+    </template>
+  </AuthCard>
+  <AuthCard v-else title="Welcome back" subtitle="Stores, inventory and requests for CIMH staff.">
     <AuthNotice v-if="notice" :text="notice" />
     <LoginForm
       verify-path="/verify"

@@ -4,7 +4,7 @@ import { AuthCard, ResetForm } from '@cimh/web-app'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-definePage({ meta: { guard: 'public', title: 'Choose a new password', layout: 'bare' } })
+definePage({ meta: { guard: 'public', title: 'Choose a new password', layout: 'bare', ownSignIn: true } })
 
 const route = useRoute()
 const router = useRouter()

@@ -3,7 +3,7 @@
 import { AuthCard, MfaSetup, useSession } from '@cimh/web-app'
 import { useRouter } from 'vue-router'
 
-definePage({ meta: { guard: 'staff', title: 'Two-step verification', layout: 'bare' } })
+definePage({ meta: { guard: 'staff', title: 'Two-step verification', layout: 'bare', ownSignIn: true } })
 const session = useSession()
 const router = useRouter()
 
