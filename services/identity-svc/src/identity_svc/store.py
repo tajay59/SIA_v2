@@ -22,11 +22,19 @@ class Store:
         self.temp = db["temp"]
         self.organisations = db["organisations"]
         self.audit = db["auditlog"]
+        self.sessions = db["sessions"]
+        self.signin_states = db["signin_states"]
 
     async def ensure_indexes(self) -> None:
         # BSD §7 validators first: the collections exist with their schema before any index or write.
         await apply_validators(self.db, SCHEMAS)
-        await ensure_ttl_indexes(self.db, [locks_collection("identity")])
+        await ensure_ttl_indexes(self.db, [locks_collection("identity"), "sessions", "signin_states"])
+        # The session service (AUTH_MODE=suite). Declared in both modes, like the shared-state collections;
+        # empty with AUTH_MODE=own. `sessions` is read by the handle's hash on every API call.
+        await self.sessions.create_index("id", unique=True)
+        await self.sessions.create_index("handleHash", unique=True)
+        await self.sessions.create_index("sid")
+        await self.sessions.create_index("sub")
         await self.accounts.create_index("id", unique=True)
         await self.accounts.create_index("email", unique=True)
         await self.accounts.create_index([("status", 1), ("createdAt", 1)])

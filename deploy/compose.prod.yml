@@ -19,6 +19,23 @@ x-service: &service
   user: "10001"
   networks: [app, data]
 
+# The schema step (cimh_common/schema_step.py), one per service image, each run once and gone:
+#   docker compose -f compose.prod.yml --profile schema run --rm stores-schema-identity      (then -catalog,
+#   -inventory, -order; add `--check` after the service name to see what a run would change)
+# It is the only thing that needs schema rights when MONGO_SCHEMA=external (deploy/mongo/roles.js): run it at
+# each deploy BEFORE the services start; they check its work and refuse to start on a mismatch. With
+# MONGO_SCHEMA=self (default) the services build their schema themselves and this is not needed.
+x-schema: &schema
+  <<: *service
+  profiles: [schema]
+  restart: "no"
+  env_file: [env/prod.env]
+  environment: { MONGO_URL_FILE: /run/secrets/mongo_url_schema }
+  secrets: [ca.pem, mongo_url_schema]
+  depends_on: { mongo1: { condition: service_healthy } }
+  mem_limit: 256m
+  cpus: 0.5
+
 x-kafka: &kafka
   <<: *hardening
   image: apache/kafka:3.9.0
@@ -147,6 +164,31 @@ services:
     networks: [data]
     mem_limit: 512m
 
+  # ---------------------------------------------------------------- schema step (profile `schema`, see x-schema)
+  stores-schema-identity:
+    <<: *schema
+    image: ${REGISTRY:-ghcr.io/tajay59}/identity-svc@${IDENTITY_SVC_DIGEST:?set by deploy.sh}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "identity"]
+    command: []
+
+  stores-schema-catalog:
+    <<: *schema
+    image: ${REGISTRY:-ghcr.io/tajay59}/catalog-svc@${CATALOG_SVC_DIGEST:?set by deploy.sh}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "catalog"]
+    command: []
+
+  stores-schema-inventory:
+    <<: *schema
+    image: ${REGISTRY:-ghcr.io/tajay59}/inventory-svc@${INVENTORY_SVC_DIGEST:?set by deploy.sh}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "inventory"]
+    command: []
+
+  stores-schema-order:
+    <<: *schema
+    image: ${REGISTRY:-ghcr.io/tajay59}/order-svc@${ORDER_SVC_DIGEST:?set by deploy.sh}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "order"]
+    command: []
+
   # ---------------------------------------------------------------- services
   hello-svc:
     <<: *service
@@ -161,6 +203,7 @@ services:
     env_file: [env/prod.env]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_identity
       JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key
       DATA_KEY_FILE: /run/secrets/data_key
@@ -181,6 +224,7 @@ services:
       RELAY_COLLECTIONS: accounts
       RELAY_TOPICS: "user.=identity.user.events,audit.=audit.events"
       MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_relay
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: relay
@@ -200,6 +244,7 @@ services:
     command: ["python", "-m", "identity_svc.jobs"]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_identity
     secrets: [ca.pem, mongo_url_identity, redis_url_identity]
     healthcheck: { disable: true }
@@ -215,6 +260,7 @@ services:
     command: ["python", "-m", "identity_svc.audit_consumer"]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_identity
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: identity
@@ -234,6 +280,7 @@ services:
     env_file: [env/prod.env]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_catalog
       IDENTITY_URL: http://identity-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_catalog
@@ -255,6 +302,7 @@ services:
     env_file: [env/prod.env]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_catalog
       PUSH_MAX_SOCKETS: "5000"
     secrets: [ca.pem, mongo_url_catalog, redis_url_catalog]
@@ -271,6 +319,7 @@ services:
       RELAY_COLLECTIONS: product,misc
       RELAY_TOPICS: "product.=catalog.product.events,image.=media.jobs,audit.=audit.events"
       MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_relay
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: relay
@@ -290,6 +339,7 @@ services:
     command: ["python", "-m", "catalog_svc.consumer"]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_catalog
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: catalog
@@ -309,6 +359,7 @@ services:
     env_file: [env/prod.env]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_inventory
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_inventory
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
@@ -328,6 +379,7 @@ services:
       RELAY_COLLECTIONS: stock
       RELAY_TOPICS: "stock.=inventory.stock.events,unit.=inventory.stock.events"
       MONGO_URL_FILE: /run/secrets/mongo_url_inventory
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_relay
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: relay
@@ -347,6 +399,7 @@ services:
     command: ["python", "-m", "inventory_svc.consumer"]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_inventory
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_inventory
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: inventory
@@ -366,6 +419,7 @@ services:
     env_file: [env/prod.env]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_order
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_order
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
@@ -386,6 +440,7 @@ services:
       RELAY_COLLECTIONS: orders
       RELAY_TOPICS: "order.=order.events"
       MONGO_URL_FILE: /run/secrets/mongo_url_order
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_relay
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: relay
@@ -405,6 +460,7 @@ services:
     command: ["python", "-m", "order_svc.consumer"]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_order
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_order
       KAFKA_BOOTSTRAP: kafka1:9092,kafka2:9092,kafka3:9092
       KAFKA_SASL_USER: order
@@ -424,6 +480,7 @@ services:
     command: ["python", "-m", "order_svc.jobs"]
     environment:
       MONGO_URL_FILE: /run/secrets/mongo_url_order
+      MONGO_SCHEMA: ${MONGO_SCHEMA:-self}
       REDIS_URL_FILE: /run/secrets/redis_url_order
     secrets: [ca.pem, mongo_url_order, redis_url_order]
     healthcheck: { disable: true }
@@ -693,6 +750,7 @@ secrets:
   redis_exporter: { file: "${SECRETS:-./secrets}/redis_exporter" }
   mongo_url_monitor: { file: "${SECRETS:-./secrets}/mongo_url_monitor" }
   ops_htpasswd: { file: "${SECRETS:-./secrets}/ops_htpasswd" }   # /ops/prometheus (make-secrets.sh)
+  mongo_url_schema: { file: "${SECRETS:-./secrets}/mongo_url_schema" }   # svc_schema: the schema step only
   mongo_url_identity: { file: "${SECRETS:-./secrets}/mongo_url_identity" }
   redis_url_identity: { file: "${SECRETS:-./secrets}/redis_url_identity" }
   redis_url_relay: { file: "${SECRETS:-./secrets}/redis_url_relay" }

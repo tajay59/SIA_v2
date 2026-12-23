@@ -40,6 +40,7 @@ async def main(once: bool = False) -> None:
     from pymongo import AsyncMongoClient
 
     from cimh_common.logging import configure_logging
+    from cimh_common.schema_step import check_at_start
     from cimh_common.settings import env_secret
     from cimh_common.shared_state import lock_factory
 
@@ -47,6 +48,7 @@ async def main(once: bool = False) -> None:
 
     configure_logging("order-jobs", os.environ.get("LOG_LEVEL", "INFO"))
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
+    await check_at_start(db, "order")  # MONGO_SCHEMA=external: refuse to start on a mismatch
     service = OrderService(Store(db), deps=None)  # type: ignore[arg-type]  # jobs make no HTTP calls
     if once:
         log.info("jobs done", extra=await run_all(service))

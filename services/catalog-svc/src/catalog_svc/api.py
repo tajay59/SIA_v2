@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import secrets
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, Response, UploadFile
@@ -13,9 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cimh_common.auth import Principal
 from cimh_common.authz import optional_principal, require_admin, require_scope, require_staff
+from cimh_common.blobs import BlobStore
 from cimh_common.clients import EMAIL_LISTS_READ, FEES_READ, PLACES_READ, PLACES_WRITE, PRODUCTS_READ
 from cimh_common.errors import ProblemError
 
+from .media import drop_renditions
 from .service import CatalogService
 
 ProductType = Literal["MET", "RAD", "EQUIP", "SUPP", "MISC", "PRO"]
@@ -298,9 +299,8 @@ async def upload_images(
         raise ProblemError(422, "VALIDATION_FAILED", f"1 to {s.max_images_per_upload} images per upload")
     if await svc(request).store.product.find_one({"id": productId}, {"_id": 1}) is None:
         raise ProblemError(404, "NOT_FOUND", "Product not found")
-    incoming = Path(s.media_root) / "incoming"
-    incoming.mkdir(parents=True, exist_ok=True)
-    written: list[Path] = []
+    incoming: BlobStore = request.app.state.incoming
+    written: list[str] = []
     try:
         for f in files:
             data = await f.read(s.max_image_bytes + 1)
@@ -311,14 +311,14 @@ async def upload_images(
                 raise ProblemError(
                     422, "UNSUPPORTED_MEDIA_TYPE", f"{f.filename}: only JPEG, PNG and WebP images are accepted"
                 )
-            path = incoming / f"{secrets.token_hex(16)}{ext}"
-            path.write_bytes(data)
-            written.append(path)
-        sources = [f"incoming/{p.name}" for p in written]
+            name = f"{secrets.token_hex(16)}{ext}"
+            await incoming.put(name, data)
+            written.append(name)
+        sources = [f"incoming/{name}" for name in written]
         jobs = await svc(request).queue_images(me, productId, sources, removeBackground, cid(request))
     except Exception:
-        for p in written:
-            p.unlink(missing_ok=True)
+        for name in written:
+            await incoming.delete(name)
         raise
     return {"jobIds": jobs}
 
@@ -339,9 +339,7 @@ async def delete_image(
     # product we just changed, and neither may contain a path.
     safe = re.compile(r"[A-Za-z0-9._-]{1,64}")
     if safe.fullmatch(fileId) and safe.fullmatch(productId) and ".." not in productId:
-        folder = Path(request.app.state.settings.media_root) / "public" / "products" / productId
-        for f in folder.glob(f"{fileId}*.webp"):
-            f.unlink(missing_ok=True)
+        await drop_renditions(request.app.state.public, f"products/{productId}", fileId)
     return Response(status_code=204)
 
 

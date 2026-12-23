@@ -3,6 +3,9 @@
 # Runs inside the apache/kafka image on the INTERNAL (mTLS) listener with the broker certificate, which is a
 # super user; that is how the very first SCRAM user (admin) gets created in KRaft.
 #   env: BOOTSTRAP (kafka1:9094,...), REPLICATION (3), SECRETS_DIR (/run/secrets)
+#        PARTITIONS, RETRY_PARTITIONS, MIN_ISR: see create-topics.sh (unset = this cluster's values)
+#        IDEMPOTENT_WRITE_ACL (true): false leaves out the cluster-level IdempotentWrite grant, which
+#        Kafka 3.0 and later no longer need (a producer with Write on a topic may be idempotent)
 set -euo pipefail
 B=${BOOTSTRAP:-kafka1:9094,kafka2:9094,kafka3:9094}
 S=${SECRETS_DIR:-/run/secrets}
@@ -40,7 +43,7 @@ produce() { # principal topic...
   local p=$1; shift
   # shellcheck disable=SC2046
   acl --allow-principal "User:$p" --operation Write --operation Describe $(topics "$@")
-  acl --allow-principal "User:$p" --operation IdempotentWrite --cluster
+  if [ "${IDEMPOTENT_WRITE_ACL:-true}" = true ]; then acl --allow-principal "User:$p" --operation IdempotentWrite --cluster; fi
 }
 consume() { # principal group topic...
   local p=$1 g=$2; shift 2

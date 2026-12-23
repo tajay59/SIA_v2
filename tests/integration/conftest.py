@@ -119,11 +119,19 @@ def _kafka() -> tuple[DockerContainer, str]:
 
 
 @pytest.fixture(scope="session")
-def stack() -> Iterator[Stack]:
+def mongo_url() -> Iterator[str]:
+    """MongoDB alone, for tests that need no Redis or Kafka (the same container `stack` uses)."""
+    container, url = _mongo()
+    try:
+        yield url
+    finally:
+        container.stop()
+
+
+@pytest.fixture(scope="session")
+def stack(mongo_url: str) -> Iterator[Stack]:
     started: list[DockerContainer] = []
     try:
-        m, mongo_url = _mongo()
-        started.append(m)
         r, redis_url = _redis()
         started.append(r)
         k, kafka = _kafka()

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def _read_secret(name: str) -> str | None:
@@ -24,6 +25,56 @@ def _service_secrets() -> dict[str, str]:
         if "=" in line:
             k, v = line.split("=", 1)
             out[k.strip()] = v.strip()
+    return out
+
+
+APPS = ("shop", "sia")
+
+
+@dataclass(frozen=True)
+class OidcClient:
+    """One of this deployment's two clients at the suite's sign-in service (one per web app)."""
+
+    app: str  # shop | sia
+    audience: str  # the `aud` of the access tokens this client receives
+    client_id: str
+    client_secret: str
+    origin: str  # the web app's own origin, e.g. https://shop.example: the only Origin its writes may come from
+    redirect_uri: str  # registered with the sign-in service, exactly
+
+
+def _origin(value: str, name: str) -> str:
+    parts = urlsplit(value.strip())
+    if parts.scheme not in ("http", "https") or not parts.netloc or parts.path not in ("", "/") or parts.query:
+        raise RuntimeError(f"{name} must be an origin like https://host[:port]")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def _list(value: str | None) -> tuple[str, ...]:
+    return tuple(v.strip() for v in (value or "").split(",") if v.strip())
+
+
+def _oidc_clients() -> dict[str, OidcClient]:
+    """`OIDC_CLIENT_ID_<APP>`, `OIDC_CLIENT_SECRET_<APP>[_FILE]`, `APP_ORIGIN_<APP>`, `OIDC_REDIRECT_URI_<APP>`
+    for SHOP and SIA. Nothing here has a deployment's value as its default except the audiences, which are the
+    token shape's own names."""
+    from cimh_common.auth import AUD_SHOP, AUD_SIA
+
+    env = os.environ.get
+    out: dict[str, OidcClient] = {}
+    for app, audience in (("shop", AUD_SHOP), ("sia", AUD_SIA)):
+        key = app.upper()
+        client_id = (env(f"OIDC_CLIENT_ID_{key}") or audience).strip()
+        secret = _read_secret(f"OIDC_CLIENT_SECRET_{key}")
+        origin = env(f"APP_ORIGIN_{key}")
+        missing = [n for n, v in ((f"OIDC_CLIENT_SECRET_{key}", secret), (f"APP_ORIGIN_{key}", origin)) if not v]
+        if missing:
+            raise RuntimeError(f"{', '.join(missing)} not configured (AUTH_MODE=suite needs both web apps' clients)")
+        if not secret or not origin:  # for the type checker: `missing` covers it
+            raise RuntimeError(f"OIDC client for {app} not configured")
+        origin = _origin(origin, f"APP_ORIGIN_{key}")
+        redirect = env(f"OIDC_REDIRECT_URI_{key}") or f"{origin}/api/identity/v1/auth/callback"
+        out[app] = OidcClient(app, audience, client_id, secret, origin, redirect.strip())
     return out
 
 
@@ -51,6 +102,19 @@ class Settings:
     mongo_url: str | None = None
     redis_url: str | None = None
     db_name: str = "inventory"
+    # --- AUTH_MODE=suite: identity-svc is the session service in front of the suite's sign-in service ---
+    oidc_clients: dict[str, OidcClient] = field(default_factory=dict)
+    oidc_discovery_urls: tuple[str, ...] = ()  # default: <issuer>/.well-known/openid-configuration
+    oidc_token_urls: tuple[str, ...] = ()  # server-to-server; default: the discovery document's token_endpoint
+    oidc_jwks_urls: tuple[str, ...] = ()  # server-to-server; default: the discovery document's jwks_uri
+    oidc_scope: str = "openid profile email"
+    oidc_timeout: float = 4.0  # seconds, per URL tried
+    # The sign-in service's refresh tokens end 7 days after sign-in. A session ends a little earlier, so its
+    # last refresh is never the one that is refused (a refused refresh ends the person's other app too).
+    session_ttl: int = 7 * 24 * 3600 - 300
+    session_refresh_before: int = 60  # refresh when the access token has less than this left
+    session_lease_seconds: int = 20  # how long one process may hold a session's refresh
+    signin_state_ttl: int = 10 * 60
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -69,8 +133,31 @@ class Settings:
             redis_url=_read_secret("REDIS_URL"),
             db_name=env("MONGO_DB", cls.db_name),
         )
+        if env("AUTH_MODE", "").strip().lower() == "suite":
+            settings = replace(
+                settings,
+                oidc_clients=_oidc_clients(),
+                oidc_discovery_urls=_list(env("OIDC_DISCOVERY_URL")),
+                oidc_token_urls=_list(env("OIDC_TOKEN_URL")),
+                oidc_jwks_urls=_list(env("JWKS_URL")),
+                session_ttl=int(env("SESSION_TTL_SECONDS") or cls.session_ttl),
+            )
+            settings.require_suite()
+            return settings
         settings.require_keys(allow_ephemeral=env("ALLOW_EPHEMERAL_KEYS", "false").lower() == "true")
         return settings
+
+    def require_suite(self) -> None:
+        """What `AUTH_MODE=suite` cannot run without. The data key seals the sign-in service's tokens at rest
+        and every replica must open what another sealed, so there is no throw-away key in this mode; there is
+        no signing key at all (identity-svc issues no tokens)."""
+        if not self.data_key_b64:
+            raise RuntimeError("DATA_KEY not configured (set DATA_KEY_FILE); AUTH_MODE=suite seals sessions with it")
+        missing = [app for app in APPS if app not in self.oidc_clients]
+        if missing:
+            raise RuntimeError(f"no OIDC client configured for: {', '.join(missing)}")
+        if self.session_lease_seconds <= self.oidc_timeout * max(1, len(self.oidc_token_urls)) + 2:
+            raise RuntimeError("session_lease_seconds must be longer than every token URL's timeout together")
 
     def require_keys(self, *, allow_ephemeral: bool) -> None:
         """Without a configured JWT key and data key, every worker process would invent its own: tokens

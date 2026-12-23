@@ -69,27 +69,32 @@ def make_handler(service: DocumentService) -> Any:
 
 async def main() -> None:
 
-    from cimh_common.consume_loop import kafka_security, run_service_consumer
+    from cimh_common.blobs import GRIDFS, file_store_mode, mongo_db
+    from cimh_common.consume_loop import kafka_security, producer_options, run_service_consumer
     from cimh_common.consumer import IdempotentConsumer
     from cimh_common.logging import configure_logging
     from cimh_common.settings import env_secret
 
     from .clients import HttpOrders, KafkaPublisher
     from .config import Settings
-    from .files import FileStore, NoScanner
+    from .files import NoScanner, open_file_store
 
     configure_logging("document-consumer", os.environ.get("LOG_LEVEL", "INFO"))
     s = Settings.from_env()
     redis: Any = redis_client(env_secret("REDIS_URL"))
     security = kafka_security(dict(os.environ))
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
-    publisher = KafkaPublisher(bootstrap, security)
+    idempotent = producer_options(os.environ, idempotent=True)["enable_idempotence"]
+    publisher = KafkaPublisher(bootstrap, security, idempotent=idempotent)
     await publisher.start()
     tokens = tokens_from_env("document")
     if not (s.identity_url and s.order_url and tokens):
         raise RuntimeError("IDENTITY_URL, ORDER_URL, SERVICE_TOKEN_URL and SERVICE_SECRET are required")
     orders = HttpOrders(identity_url=s.identity_url, order_url=s.order_url, tokens=tokens)
-    service = DocumentService(FileStore(s.data_dir), orders, publisher, NoScanner())  # renders only; no uploads
+    db = mongo_db(s.mongo_url, s.db_name) if file_store_mode(s.file_store) == GRIDFS else None
+    files = open_file_store(s.file_store, root=s.data_dir, db=db)
+    await files.ensure()
+    service = DocumentService(files, orders, publisher, NoScanner())  # renders only; no uploads
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):

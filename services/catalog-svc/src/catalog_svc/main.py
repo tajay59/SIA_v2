@@ -10,9 +10,11 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
+from cimh_common.blobs import GRIDFS, BlobStore, ensure_bucket_indexes, file_store_mode, open_blobs
 from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.schema_step import check_at_start
 
 from .announcements import AnnouncementService, PushHub, redis_publisher
 from .announcements_api import admin as announcements_admin
@@ -21,6 +23,7 @@ from .announcements_api import push as announcements_push
 from .api import router
 from .config import Settings
 from .identity_client import IdentityClient
+from .media import router as media_router
 from .service import AccountLookup, CatalogService
 from .store import Store
 
@@ -37,6 +40,8 @@ def build_app(
     directory: Directory | None = None,
     configure_logs: bool = True,
     create_view: bool = True,
+    incoming: BlobStore | None = None,
+    public: BlobStore | None = None,
 ) -> FastAPI:
     s = settings or Settings.from_env()
     if db is None:
@@ -59,6 +64,12 @@ def build_app(
         directory = CachedDirectory(lookup_account)
 
     store = Store(db)
+    # Originals wait in `incoming` for media-worker; its results are in `public` (the volume, or GridFS buckets).
+    files_in_db = file_store_mode(s.file_store) == GRIDFS
+    if incoming is None:
+        incoming = open_blobs(s.file_store, "incoming", root=s.media_root, db=db)
+    if public is None:
+        public = open_blobs(s.file_store, "public", root=s.media_root, db=db)
 
     async def mongo_ok() -> bool:
         res = await db.command("ping")
@@ -83,9 +94,12 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
-        await store.ensure_indexes()
-        if create_view:
-            await store.ensure_view()
+        if not await check_at_start(db, "catalog"):  # MONGO_SCHEMA=external: check, change nothing
+            await store.ensure_indexes()
+            if files_in_db:
+                await ensure_bucket_indexes(db, "incoming")
+            if create_view:
+                await store.ensure_view()
         yield
 
     app.router.lifespan_context = lifespan
@@ -98,6 +112,9 @@ def build_app(
     app.include_router(router, prefix=BASE)
     app.include_router(announcements_public, prefix=BASE)
     app.include_router(announcements_admin, prefix=BASE)
+    app.state.incoming, app.state.public = incoming, public
+    if files_in_db:  # no gateway volume to read: this service answers /media/… (the gateway proxies and caches it)
+        app.include_router(media_router)
     return app
 
 
@@ -148,6 +165,7 @@ def build_push_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
+        await check_at_start(db, "catalog")
         hub.start()
         try:
             yield

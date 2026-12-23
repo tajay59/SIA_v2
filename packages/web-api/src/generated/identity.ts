@@ -37,6 +37,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["Unprocessable"];
                 429: components["responses"]["TooManyRequests"];
             };
@@ -88,6 +89,7 @@ export interface paths {
                         };
                     };
                 };
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["Unprocessable"];
                 429: components["responses"]["TooManyRequests"];
             };
@@ -131,6 +133,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["NotFound"];
                 429: components["responses"]["TooManyRequests"];
             };
         };
@@ -147,7 +150,38 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Start a sign-in at the suite's sign-in service (a browser navigation, not an API call)
+         * @description Redirects to the sign-in service's authorization endpoint (authorization code + PKCE `S256`, `state`,
+         *     `nonce`, scope `openid profile email`) as the OIDC client of the app named in `app`: SHOP's tokens have
+         *     the audience `stores`, SIA's `sia`. The state is kept server-side for 10 minutes and tied to this
+         *     browser by a short-lived `HttpOnly` cookie on the callback path. `returnTo` is where the app wants the
+         *     browser after sign-in: a path on the app's own origin (anything else becomes `/`).
+         */
+        get: {
+            parameters: {
+                query: {
+                    app: "shop" | "sia";
+                    returnTo?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description To the sign-in service */
+                302: {
+                    headers: {
+                        Location?: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["NotFound"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         put?: never;
         /**
          * Log in
@@ -205,6 +239,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 429: components["responses"]["TooManyRequests"];
             };
         };
@@ -253,8 +288,74 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sign-in service sends the browser back here (redirect URI of both OIDC clients)
+         * @description Checks `state` (known, unused, not expired, started by this browser) and `iss`, exchanges the code with
+         *     the PKCE verifier (`client_secret_basic`), and checks the ID token (ES256, issuer, audience = the client,
+         *     `nonce`) and the access token (audience of the app, a role this application knows). It then creates or
+         *     updates the person's directory entry (id = the sign-in service's `sub`) and organisation record (id =
+         *     its `org_id`), stores the tokens sealed in `sessions`, and redirects into the app with two cookies: the
+         *     session handle (`stores_session` for SHOP, `sia_session` for SIA; host-only, `HttpOnly`, `Secure`,
+         *     `SameSite=Lax`, path `/api`, just under 7 days; only its SHA-256 is stored) and the readable `csrf_token`.
+         *
+         *     A sign-in that fails after the state was recognised redirects to the app's `/login?error=<code>`:
+         *     `access_denied` (the sign-in service refused, e.g. no role in the app), `no_access` (no role this
+         *     application knows, or an erased account), `account_conflict` (another directory entry holds the email
+         *     address), `unavailable` (the sign-in service did not answer), `signin_failed` (anything else).
+         *     A request whose state is unknown, used, expired or from another browser is answered 400.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    state?: string;
+                    code?: string;
+                    iss?: string;
+                    error?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Into the app (signed in), or to the app's `/login?error=<code>` */
+                302: {
+                    headers: {
+                        Location?: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description SIGNIN_FAILED: not a sign-in this browser started (unknown, used or expired state) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -270,7 +371,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Log out (revokes the current session) */
+        /**
+         * Log out (ends the current session)
+         * @description `AUTH_MODE=own`: revokes the token's session; 204. `AUTH_MODE=suite`: works from the session cookie, not
+         *     from a token: the request must carry the app's own `Origin` and, when there is a session, the CSRF
+         *     token (403 `CSRF_FAILED` otherwise); the session is deleted, the cookies are cleared, and the answer is
+         *     200 with `redirectTo`, the sign-in service's own sign-out page, where the app sends the browser next.
+         *     Without a session it still answers 200.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -283,12 +391,91 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Logged out; cookies cleared. */
+                /** @description Suite mode: signed out here; send the browser to `redirectTo` */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uri */
+                            redirectTo: string;
+                        };
+                    };
+                };
+                /** @description Own mode: logged out; cookies cleared. */
                 204: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/backchannel-logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * OpenID Connect Back-Channel Logout (called by the suite's sign-in service, server to server)
+         * @description Body: `logout_token`, a JWT signed by the sign-in service (ES256, header `typ: logout+jwt`; `iss`, `aud` =
+         *     one of this deployment's two clients, `iat`, `exp`, the back-channel logout event in `events`, no
+         *     `nonce`, and `sid` and/or `sub`). Deletes every session, SHOP and SIA, that came from that `sid` (or, with
+         *     no `sid`, every session of that `sub`); the next API call from those browsers is 401. A token for a
+         *     session that is not held here is accepted (200), so the sender stops retrying. Errors have OAuth's shape,
+         *     not problem+json. The gateway admits this path only from the sign-in service's addresses.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/x-www-form-urlencoded": {
+                        logout_token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Done (or nothing to do) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `invalid_request`: no token, or not a valid logout token */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OAuthError"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                /** @description `temporarily_unavailable`: the signing keys could not be fetched; retry */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OAuthError"];
+                    };
                 };
             };
         };
@@ -331,6 +518,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["NotFound"];
                 429: components["responses"]["TooManyRequests"];
             };
         };
@@ -378,6 +566,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["Unprocessable"];
             };
         };
@@ -418,6 +607,7 @@ export interface paths {
                     };
                 };
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -458,6 +648,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["Unprocessable"];
             };
         };
@@ -495,6 +686,7 @@ export interface paths {
                         };
                     };
                 };
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -621,6 +813,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -666,6 +859,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["Unprocessable"];
             };
         };
@@ -1172,6 +1366,7 @@ export interface paths {
                         "application/json": components["schemas"]["Account"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1272,6 +1467,7 @@ export interface paths {
                         "application/json": components["schemas"]["Account"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1323,6 +1519,7 @@ export interface paths {
                         "application/json": components["schemas"]["Account"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1658,8 +1855,94 @@ export interface paths {
                         "application/json": components["schemas"]["OAuthError"];
                     };
                 };
+                404: components["responses"]["NotFound"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The gateway's session check (its `/_session` `auth_request`); internal network only, not routed by nginx
+         * @description Called by the gateway for every API request, with that request's own headers (`Cookie`, `Origin`,
+         *     `X-CSRF-Token`, `Authorization`) plus `X-Session-App` (which app's port the request came in on) and
+         *     `X-Original-Method`. It needs no service token: it must never be reachable from outside, because its
+         *     answer carries the access token.
+         *
+         *     - No session cookie: 204, `X-Session-State: none`, no token (a visitor; the services treat the call as
+         *       anonymous).
+         *     - A live session: 204, `X-Session-State: active` and `X-Session-Authorization: Bearer <access token>`,
+         *       which the gateway sends upstream as `Authorization`, replacing whatever the client sent. When the
+         *       token has less than a minute left it is refreshed at the sign-in service first; one process at a time
+         *       per session, across all hosts (a lease on the session document).
+         *     - A cookie that names no live session (signed out, ended by the sign-in service, a refused refresh,
+         *       7 days old): 401 `SESSION_ENDED`, `X-Session-State: ended`.
+         *     - A write (`POST`, `PUT`, `PATCH`, `DELETE`, or no `X-Original-Method`) with a session cookie must come
+         *       from the app's own `Origin` and carry the CSRF token: 403 `CSRF_FAILED` otherwise.
+         *     - The token has expired and the sign-in service cannot be reached: 503 (`Retry-After`). While the old
+         *       token is still valid it is returned instead.
+         *
+         *     A session handle sent as `Authorization: Bearer` is a native app's (no cookie, so no Origin or CSRF
+         *     check); only sessions created for such a client answer to it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Session-App": "shop" | "sia";
+                    "X-Original-Method"?: string;
+                    Origin?: string;
+                    /** @description Required for cookie-authenticated POST/PUT/PATCH/DELETE (double-submit value from the `csrf_token` cookie). */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Go on (with the token in `X-Session-Authorization`, or as a visitor without it) */
+                204: {
+                    headers: {
+                        "X-Session-State"?: "none" | "active";
+                        /** @description `Bearer <access token>`; absent for a visitor */
+                        "X-Session-Authorization"?: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description SESSION_ENDED: the cookie names no live session; sign in again */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description CSRF_FAILED: a write without the app's Origin or the CSRF token */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1848,7 +2131,7 @@ export interface components {
     schemas: {
         OAuthError: {
             /** @enum {string} */
-            error: "invalid_request" | "invalid_client" | "invalid_scope" | "invalid_target" | "unsupported_grant_type";
+            error: "invalid_request" | "invalid_client" | "invalid_scope" | "invalid_target" | "unsupported_grant_type" | "temporarily_unavailable";
             error_description?: string;
         };
         /** @enum {string} */
@@ -2048,6 +2331,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Resource does not exist or is not visible to the caller. */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Validation failed. */
         Unprocessable: {
             headers: {
@@ -2061,6 +2353,15 @@ export interface components {
         TooManyRequests: {
             headers: {
                 "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description A dependency is unavailable; nothing was written. */
+        Unavailable: {
+            headers: {
                 [name: string]: unknown;
             };
             content: {
@@ -2087,15 +2388,6 @@ export interface components {
         };
         /** @description State conflict (stale If-Match version, illegal status transition, duplicate). */
         Conflict: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description Resource does not exist or is not visible to the caller. */
-        NotFound: {
             headers: {
                 [name: string]: unknown;
             };

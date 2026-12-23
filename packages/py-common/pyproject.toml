@@ -13,6 +13,9 @@ dependencies = [
   "prometheus-client>=0.21",
 ]
 
+[project.scripts]
+stores-schema = "cimh_common.schema_step:cli"
+
 [build-system]
 requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"

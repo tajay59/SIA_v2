@@ -1,4 +1,4 @@
-"""media-worker: `media.jobs` (image.process) -> WebP files on the volume -> `media.results` (image.processed).
+"""media-worker: `media.jobs` (image.process) -> WebP files in the file store -> `media.results` (image.processed).
 
     python -m media_worker.worker
 
@@ -8,6 +8,10 @@ announcement pictures and backgrounds (`target: announcement`, 2026-11-26) go to
 `<MEDIA_ROOT>/public/announcements/<fileId>[@800|@320].webp`, served at `/media/announcements/…`.
 The file id is derived from the job id, so a redelivered job writes the same files and reports the same
 result (catalog-svc attaches each fileId once). The original is deleted after the result is published.
+
+`FILE_STORE=gridfs` keeps the same files in MongoDB (needs MONGO_URL): originals in the incoming bucket, results in
+the public bucket under the same names (`products/<productId>/<fileId>.webp`, `announcements/<fileId>.webp`);
+catalog-svc serves them at the same `/media/…` addresses.
 """
 
 from __future__ import annotations
@@ -22,10 +26,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from cimh_common.blobs import (
+    GRIDFS,
+    BlobStore,
+    LocalBlobs,
+    ensure_bucket_indexes,
+    file_store_mode,
+    mongo_db,
+    open_blobs,
+)
 from cimh_common.outbox import EventEnvelope, new_event
 from cimh_common.redis_client import redis_client
+from cimh_common.settings import read_secret
 
-from .imaging import BackgroundRemover, ImageRejected, process, size_of
+from .imaging import BackgroundRemover, ImageRejected, render, size_of
 
 log = logging.getLogger("media.worker")
 JOBS_TOPIC = "media.jobs"
@@ -43,6 +57,9 @@ class Settings:
     media_root: Path
     url_prefix: str = "/media/products/"
     announcement_url_prefix: str = "/media/announcements/"
+    file_store: str = "local"  # or gridfs (MongoDB; then mongo_url is required)
+    mongo_url: str | None = None
+    db_name: str = "inventory"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -50,6 +67,9 @@ class Settings:
             media_root=Path(os.environ.get("MEDIA_ROOT", "/srv/sia-data")),
             url_prefix=os.environ.get("MEDIA_URL_PREFIX", "/media/products/"),
             announcement_url_prefix=os.environ.get("ANNOUNCEMENT_MEDIA_URL_PREFIX", "/media/announcements/"),
+            file_store=file_store_mode(),
+            mongo_url=read_secret("MONGO_URL"),
+            db_name=os.environ.get("MONGO_DB", "inventory"),
         )
 
 
@@ -58,10 +78,21 @@ def file_id_for(job_id: str) -> str:
 
 
 class MediaWorker:
-    def __init__(self, settings: Settings, producer: Producer, remover: BackgroundRemover | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        producer: Producer,
+        remover: BackgroundRemover | None = None,
+        *,
+        incoming: BlobStore | None = None,
+        public: BlobStore | None = None,
+    ) -> None:
         self.s = settings
         self.producer = producer
         self.remover = remover
+        # Without stores given: the file volume, as always.
+        self.incoming: BlobStore = incoming if incoming is not None else LocalBlobs(settings.media_root / "incoming")
+        self.public: BlobStore = public if public is not None else LocalBlobs(settings.media_root / "public")
 
     async def _publish(self, event: EventEnvelope, payload: dict[str, Any]) -> None:
         result = new_event(
@@ -94,19 +125,21 @@ class MediaWorker:
             # Never follow a path that isn't a plain file name in incoming/ (no traversal, no other folders).
             await self._publish(event, {**base, "ok": False, "error": "invalid source path"})
             return
-        src = self.s.media_root / source
+        src = source.removeprefix("incoming/")
         file_id = file_id_for(job_id)
         if target == "product":
-            out_dir = self.s.media_root / "public" / "products" / str(product_id)
+            folder = f"products/{product_id}"
             url = f"{self.s.url_prefix}{product_id}/{file_id}.webp"
         else:
-            out_dir = self.s.media_root / "public" / "announcements"
+            folder = "announcements"
             url = f"{self.s.announcement_url_prefix}{file_id}.webp"
-        main = out_dir / f"{file_id}.webp"
+        main = f"{folder}/{file_id}.webp"
 
-        if not src.exists():
-            if main.exists():  # redelivery after success: report the same result again
-                w, h = size_of(main)
+        original = await self.incoming.read(src)
+        if original is None:
+            done_before = await self.public.read(main)
+            if done_before is not None:  # redelivery after success: report the same result again
+                w, h = size_of(done_before)
                 await self._publish(event, {**base, "ok": True, "fileId": file_id, "url": url, "w": w, "h": h})
             else:
                 await self._publish(event, {**base, "ok": False, "error": "source file missing"})
@@ -117,23 +150,25 @@ class MediaWorker:
             log.warning("background removal requested but not available here", extra={"jobId": job_id})
         try:
             # Pillow work is CPU-bound: keep the event loop (and the Kafka heartbeat) free.
-            done = await asyncio.to_thread(
-                process, src, out_dir, file_id, remove_background=wants_bg, remover=self.remover
-            )
+            done = await asyncio.to_thread(render, original, remove_background=wants_bg, remover=self.remover)
         except ImageRejected as exc:
             await self._publish(event, {**base, "ok": False, "error": f"not a usable image: {exc}"})
-            src.unlink(missing_ok=True)
+            await self.incoming.delete(src)
             return
+        # Smaller sizes first, the main file last: a redelivery that finds the main file finds them all.
+        for suffix in sorted(done.files, reverse=True):
+            name = f"{folder}/{file_id}{suffix}.webp"
+            await self.public.put(name, done.files[suffix], content_type="image/webp")
         await self._publish(
             event, {**base, "ok": True, "fileId": file_id, "url": url, "w": done.width, "h": done.height}
         )
-        src.unlink(missing_ok=True)
+        await self.incoming.delete(src)
 
 
 async def main() -> None:
     from aiokafka import AIOKafkaProducer
 
-    from cimh_common.consume_loop import kafka_security, run_service_consumer
+    from cimh_common.consume_loop import kafka_security, producer_options, run_service_consumer
     from cimh_common.consumer import IdempotentConsumer
     from cimh_common.logging import configure_logging
     from cimh_common.settings import env_secret
@@ -144,7 +179,9 @@ async def main() -> None:
     redis: Any = redis_client(env_secret("REDIS_URL"))
     security = kafka_security(dict(os.environ))
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
-    producer = AIOKafkaProducer(bootstrap_servers=bootstrap, acks="all", **security)
+    producer = AIOKafkaProducer(
+        bootstrap_servers=bootstrap, **producer_options(os.environ, idempotent=False), **security
+    )
     await producer.start()
     remover = rembg_remover() if os.environ.get("REMBG_ENABLED", "false").lower() == "true" else None
     log.info("media-worker ready", extra={"backgroundRemoval": remover is not None})
@@ -153,7 +190,19 @@ async def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, stop.set)
-    worker = MediaWorker(Settings.from_env(), producer, remover)
+    s = Settings.from_env()
+    if file_store_mode(s.file_store) == GRIDFS:
+        db = mongo_db(s.mongo_url, s.db_name)
+        await ensure_bucket_indexes(db, "public")
+        worker = MediaWorker(
+            s,
+            producer,
+            remover,
+            incoming=open_blobs(GRIDFS, "incoming", db=db),
+            public=open_blobs(GRIDFS, "public", db=db),
+        )
+    else:
+        worker = MediaWorker(s, producer, remover)
     handler = IdempotentConsumer("media", worker.handle, redis, producer)
     try:
         await run_service_consumer(

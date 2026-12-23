@@ -58,6 +58,40 @@ SCHEMAS = {
         {"type": nullable(STRING), "mergedInto": nullable(STRING)},
     ),
     "auditlog": document({"id": ID, "action": STRING, "actor": OBJECT, "entity": OBJECT, "at": DATE}),
+    # The session service (AUTH_MODE=suite): one document per signed-in browser. `handleHash` is the SHA-256 of
+    # the cookie's value (the value itself is never stored); `tokens` is the sign-in service's access and
+    # refresh token, sealed with the data key. TTL index on expiresAt. `lease` = who is refreshing it now.
+    "sessions": document(
+        {
+            "id": ID,
+            "handleHash": ID,
+            "sub": ID,
+            "sid": ID,
+            "app": enum("shop", "sia"),
+            "kind": enum("web", "mobile"),
+            "tokens": ID,
+            "accessExp": DATE,
+            "createdAt": DATE,
+            "updatedAt": DATE,
+            "expiresAt": DATE,
+            "version": VERSION,
+        },
+        {"roles": ARRAY, "orgId": nullable(STRING), "lease": nullable(OBJECT)},
+    ),
+    # A sign-in under way: `_id` is the SHA-256 of the `state` sent to the sign-in service; the PKCE verifier
+    # is sealed, the nonce and the browser's binder are kept as hashes. Used once. TTL index on expiresAt.
+    "signin_states": document(
+        {
+            "_id": ID,
+            "app": enum("shop", "sia"),
+            "binderHash": ID,
+            "nonceHash": ID,
+            "verifier": ID,
+            "returnTo": STRING,
+            "createdAt": DATE,
+            "expiresAt": DATE,
+        }
+    ),
     # Shared state of every replica (py-common `shared_state`); written only with SHARED_STATE=mongo.
     locks_collection("identity"): LOCK_SCHEMA,
 }

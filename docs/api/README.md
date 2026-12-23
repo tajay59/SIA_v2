@@ -53,6 +53,7 @@ Viewing: open any `.openapi.yaml` in the VS Code OpenAPI extension, Swagger Edit
 | Refresh | `POST /auth/refresh` issues a new access token **and a new refresh token**. Reusing an old refresh token revokes the whole session (`401 TOKEN_REUSE`) |
 | Services | OAuth **client credentials**: each service is a client (`stores-order`, …) and asks the token endpoint in `SERVICE_TOKEN_URL` for a 15-minute token (`aud: stores-svc`, `roles: ["service"]`, `scope`), kept until a minute before it expires. In `AUTH_MODE=own` that endpoint is identity-svc's stand-in, `POST /internal/token`. Every `/internal/*` endpoint requires such a token **with the endpoint's scope** (see "Service scopes") and is **not routed by nginx** |
 | Token checks | Every service verifies the ES256 signature using identity's JWKS (`/.well-known/jwks.json`, cached 10 min), then checks the Redis revocation list |
+| Sign-in through the suite (`AUTH_MODE=suite`) | The browser goes to identity `GET /auth/login?app=shop\|sia`, signs in at the suite's sign-in service and comes back to `GET /auth/callback`. It then holds only a **session handle** cookie (`stores_session` / `sia_session`; HttpOnly, Secure, SameSite=Lax, host-only, path `/api`) and `csrf_token`; no token ever reaches it. For every API call the gateway asks identity `GET /internal/session` and sends the call on with `Authorization: Bearer <the sign-in service's access token>`; a write must carry the app's own `Origin` and `X-CSRF-Token` (403 `CSRF_FAILED`); a session that has ended is 401 `SESSION_ENDED` (sign in again; there is no refresh call). The operations marked `x-auth-mode: own` in `identity.openapi.yaml` (register, codes, password login, refresh, passwords, MFA, suspension, roles, JWKS) answer 404 in this mode |
 | Account status | Tokens are issued **only to ACTIVE accounts**. Login for other statuses returns `403` with a specific `code` |
 
 **Rate limits:**
@@ -135,7 +136,7 @@ other status must be listed on the operation. The Schemathesis contract tests ap
 
 | Area | Codes |
 |---|---|
-| Auth | `ACCOUNT_PENDING_VERIFICATION`, `ACCOUNT_PENDING_APPROVAL`, `ACCOUNT_REJECTED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_LOCKED`, `MFA_REQUIRED`, `TOKEN_REUSE`, `CODE_INVALID`, `CODE_EXPIRED`, `CODE_ATTEMPTS_EXCEEDED` (422: five wrong codes used this one up; request a new one; was `CODE_EXPIRED` before 2026-11-26), `PASSWORD_BREACHED`, `LAST_ADMIN`, `INVALID_CREDENTIALS`, `MFA_INVALID`, `MFA_CODE_REUSED` (401 at login / 422 at MFA confirm: the right code, already used; wait for the next), `MFA_ALREADY_ENABLED`, `TOKEN_EXPIRED`, `TOKEN_REVOKED`, `TOKEN_INVALID`, `CSRF_FAILED` |
+| Auth | `ACCOUNT_PENDING_VERIFICATION`, `ACCOUNT_PENDING_APPROVAL`, `ACCOUNT_REJECTED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_LOCKED`, `MFA_REQUIRED`, `TOKEN_REUSE`, `CODE_INVALID`, `CODE_EXPIRED`, `CODE_ATTEMPTS_EXCEEDED` (422: five wrong codes used this one up; request a new one; was `CODE_EXPIRED` before 2026-11-26), `PASSWORD_BREACHED`, `LAST_ADMIN`, `INVALID_CREDENTIALS`, `MFA_INVALID`, `MFA_CODE_REUSED` (401 at login / 422 at MFA confirm: the right code, already used; wait for the next), `MFA_ALREADY_ENABLED`, `TOKEN_EXPIRED`, `TOKEN_REVOKED`, `TOKEN_INVALID`, `CSRF_FAILED`, `SESSION_ENDED` (401, `AUTH_MODE=suite`: the session cookie names no live session; sign in again), `SIGNIN_FAILED` (400 at `/auth/callback`: not a sign-in this browser started) |
 | Accounts / organisations | `ACCOUNT_ILLEGAL_TRANSITION`, `DUPLICATE`, `ORG_MERGE_INVALID` |
 | Orders | `CIMH_CANNOT_REQUEST`, `PROBONO_LIMIT_EXCEEDED`, `PRODUCT_UNAVAILABLE`, `ORDER_ILLEGAL_TRANSITION`, `QUOTE_OUTDATED`, `QUOTE_EXPIRED`, `QUOTE_INCOMPLETE`, `AGREEMENT_REQUIRED`, `AGREEMENT_NOT_VERIFIED`, `LINE_NOT_PICKABLE`, `LINE_FULLY_PICKED`, `UNIT_WRONG_PRODUCT`, `PICKING_INCOMPLETE`, `EXCHANGE_RATE_REQUIRED`, `LINE_SOURCE_CONFLICT`, `SHIPPING_ESTIMATE_REQUIRED`, `CIMH_STOCK_SHORT`, `TRACKING_REQUIRED`, `TRACKING_URL_INVALID`, `LINE_ALREADY_SHIPPED`, `LINE_SOURCE_MISMATCH`, `NO_PURCHASE_ORDER`, `INVOICE_EXISTS` (one current invoice / commercial invoice per request), `INVOICE_NUMBER_TAKEN` (another request's invoice of the kind uses it, voided ones included), `INVOICE_LOCKED` (the request is marked paid) |
 | Inventory | `UNIT_NOT_FOUND`, `SHELF_NOT_FOUND`, `UNIT_NOT_STOWED`, `UNIT_ALREADY_STOWED` (on another shelf: relocate instead), `UNIT_ALREADY_PICKED`, `UNIT_RESERVED`, `UNIT_NOT_RESERVED_FOR_ORDER`, `UNIT_ASSIGNED` (issued to a person: unassign first), `UNIT_NOT_ASSIGNED`, `RESERVATION_FAILED` |
@@ -152,6 +153,8 @@ other status must be listed on the operation. The Schemathesis contract tests ap
 | POST | `/auth/password/forgot` · `/auth/password/reset` | public | Password reset |
 | POST | `/auth/mfa/setup` · `/auth/mfa/confirm` | admin | TOTP |
 | GET | `/.well-known/jwks.json` | public | Token verification keys |
+| GET | `/auth/login?app=` · `/auth/callback` | public | `AUTH_MODE=suite` only: sign-in redirect to the suite's sign-in service and the way back (browser navigations) |
+| POST | `/auth/backchannel-logout` | signed logout token | `AUTH_MODE=suite` only: the sign-in service ends sessions (OpenID Connect Back-Channel Logout) |
 | GET / PATCH | `/me` | any | Own profile (PATCH needs If-Match) |
 | POST | `/me/email` · `/me/password` | any | Change email or password |
 | GET | `/me/export` | any | Download own personal data (JSON attachment) |
@@ -170,6 +173,7 @@ other status must be listed on the operation. The Schemathesis contract tests ap
 | GET | `/audit` | admin | Audit log |
 | POST | `/internal/token` | client id + secret | OAuth client-credentials token for a service (`AUTH_MODE=own` stand-in) |
 | GET | `/internal/accounts/{id}` | service (`accounts:read`) | Internal |
+| GET | `/internal/session` | the gateway only (no token) | `AUTH_MODE=suite` only: session cookie in, access token out (`auth_request`) |
 | GET | `/internal/codes/{codeRef}` | service (`codes:claim`) | Claim a verification/reset/email-change code once, to email it (`AUTH_MODE=own` only) |
 
 ### catalog-svc: `/api/catalog/v1`

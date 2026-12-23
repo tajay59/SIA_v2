@@ -5,6 +5,7 @@
 Environment:
     MONGO_URL[_FILE], MONGO_DB (default inventory)
     REDIS_URL[_FILE]                     leader lock: only one relay per service publishes
+    MONGO_SCHEMA                   self (default) | external: check the schema at start, refuse on a mismatch
     SHARED_STATE                   redis (default) | mongo: the lock is kept in the collection
                                    `locks_<RELAY_NAME>` instead, and REDIS_URL is not needed
     KAFKA_BOOTSTRAP                e.g. kafka1:9092,kafka2:9092,kafka3:9092
@@ -12,7 +13,9 @@ Environment:
     RELAY_COLLECTIONS              e.g. accounts            (comma-separated)
     RELAY_TOPICS                   e.g. user.=identity.user.events,audit.=audit.events
     KAFKA_SASL_USER / KAFKA_SASL_PASSWORD_FILE (optional; SCRAM-SHA-512 in prod, TR-SEC-7)
+    KAFKA_SASL_MECHANISM           SCRAM-SHA-512 (default), SCRAM-SHA-256 or PLAIN
     KAFKA_CA_FILE                  private CA for the brokers' TLS certificates
+    KAFKA_IDEMPOTENCE              true (default here) or false: see `consume_loop.producer_options`
 """
 
 from __future__ import annotations
@@ -22,12 +25,13 @@ import contextlib
 import logging
 import os
 import signal
-import ssl
 from typing import Any
 
+from .consume_loop import kafka_security, producer_options
 from .locks import LeaderLock
 from .logging import configure_logging
 from .outbox import OutboxRelay, topic_by_prefix
+from .schema_step import check_at_start
 from .settings import env_secret
 from .shared_state import lock_factory
 
@@ -46,26 +50,12 @@ def parse_topics(raw: str) -> dict[str, str]:
 
 
 def kafka_kwargs() -> dict[str, Any]:
-    kw: dict[str, Any] = {
+    return {
         "bootstrap_servers": os.environ["KAFKA_BOOTSTRAP"],
-        "acks": "all",
-        "enable_idempotence": True,
         "client_id": f"outbox-relay-{os.environ.get('RELAY_NAME', 'svc')}",
+        **producer_options(os.environ, idempotent=True),
+        **kafka_security(os.environ),
     }
-    user = os.environ.get("KAFKA_SASL_USER")
-    if user:
-        pw_file = os.environ.get("KAFKA_SASL_PASSWORD_FILE", "")
-        with open(pw_file, encoding="utf-8") as fh:
-            password = fh.read().strip()
-        ca_file = os.environ.get("KAFKA_CA_FILE")
-        kw.update(
-            ssl_context=ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context(),
-            security_protocol="SASL_SSL",
-            sasl_mechanism="SCRAM-SHA-512",
-            sasl_plain_username=user,
-            sasl_plain_password=password,
-        )
-    return kw
 
 
 async def run_leader(relays: list[OutboxRelay], lock: LeaderLock, collections: list[Any], stop: asyncio.Event) -> None:
@@ -101,6 +91,7 @@ async def main() -> None:
     configure_logging(f"outbox-relay-{name}", os.environ.get("LOG_LEVEL", "INFO"))
     topics = topic_by_prefix(parse_topics(os.environ["RELAY_TOPICS"]))
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
+    await check_at_start(db, name)  # MONGO_SCHEMA=external: refuse to start on a mismatch
     make_lock = lock_factory(name, db=db)
     names = [c.strip() for c in os.environ["RELAY_COLLECTIONS"].split(",") if c.strip()]
     collections = [db[n] for n in names]

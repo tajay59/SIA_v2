@@ -18,8 +18,44 @@ Input: a mongoexport of the legacy `inventory` db in `db/` (git-ignored: real pe
    generated since. Product images are skipped (their update replaces the list). Media for files already
    attached is still written to disk (unreferenced; harmless).
 
+   **Files in MongoDB (`FILE_STORE=gridfs`)**: instead of copying `media/` to a volume,
+   `MONGO_URL_FILE=<secret file> python tools/migrate/files_to_gridfs.py <dir>/media` loads it into the GridFS
+   buckets and `files_meta` (scan `media/protected` for malware first; re-runs skip unchanged files and keep
+   flags set since). The same command with a whole file volume as its argument moves an installation from the
+   volume to GridFS. `backfill_file_meta.py --gridfs` writes missing `files_meta` records.
+
 Rules applied beyond the plan: duplicate emails keep the account with orders, else the oldest; accounts get
 their organisation from their latest order (legacy had no org field); unknown countries default to `BB`.
+
+## Behind the suite's sign-in service (`--mode suite`)
+The steps above (`--mode own`, the default) are unchanged. When people sign in through the suite's sign-in
+service, account and organisation ids are that service's, so its import runs **before** the conversion. File
+formats (import file, map, listing, matches, assignments) are documented in `suite_accounts.py`, the one place
+to change if the importer differs.
+
+1. **Dry run**: `python tools/migrate/legacy_to_v2.py db db/v2 --mode suite [--suite-listing listing.json]
+   [--assign assign.json] [--org-matches matches.json]`. Writes only `report.json` (section `suite`: roles per
+   app, overlap with the accounts the sign-in service already has **as counts**, `assign` = ids of customers with
+   no organisation) and `org-matches.local.json` (organisation names the sign-in service already has, for an
+   admin to confirm by setting `use`; organisation names only, no people). **Exit code 1 while `assign` is not
+   empty**: give each of those customers an organisation in the `--assign` file and run again.
+2. Once `assign` is empty the same command also writes `suite-import.json` (personal data: keep it in `db/`).
+   Staff and admins sit in the staff organisation, institute-address customers in a client one, everyone else in
+   the organisation of their latest request or the assigned one. It is refused here (exit 3, ids only) where the
+   importer would refuse it.
+3. Run the sign-in service's import with that file; keep the map it writes.
+4. **Conversion**: the same command plus `--map map.json`, with the **same** `--assign` and `--org-matches` files
+   the import file was made with (it stops otherwise), into an empty output folder (a stopped run writes nothing,
+   so files of an earlier run would still be there). Every account id (accounts, requests and carts, units,
+   history, email lists, picks) becomes the map's `sub` and every organisation id its `org_id`; accounts are
+   directory entries with no password field. **It stops (exit 3, nothing written)** if an account or organisation
+   the data refers to is missing from the map, listing ids and counts per field. A duplicate-email account's
+   references go to the account that was kept. Ids that are no account of the export (old free text) are kept
+   and counted (`suite.unknownAccountReferences`). Organisations nobody belongs to get no record.
+5. Load as above. Files (M08) need no change: file records carry request and product ids only, and the file
+   loaders (volume or `FILE_STORE=gridfs`) are the same in both modes.
+
+`dr1.py` has not been run on `--mode suite` output.
 
 ## DR-1 (local rehearsal, MIGRATION_PLAN §7)
 `bash tools/migrate/dr1.sh db` (repo root; Docker + `.venv`): converts, loads into a **throwaway** MongoDB on port
@@ -36,6 +72,8 @@ On sia-host, from the deploy directory (holds `compose.prod.yml` and `secrets/`)
   unless `--replace`. `--verify-only` = the count check alone (G2): every collection's count must equal its file;
   also prints validator levels, stock = product, `xuser` present.
 - `bash load_files_prod.sh <dir>` (G3): copies `media/` into `/srv/sia-data`, scans `protected/` with a one-off
-  `clamscan` (exit 1 on any infection), runs `apply.js`.
+  `clamscan` (exit 1 on any infection), runs `apply.js`. With `FILE_STORE=gridfs` (and `MONGO_URL` or
+  `MONGO_URL_FILE`) nothing is copied: the source's `protected/` is scanned, then `files_to_gridfs.py` loads
+  `media/`; `APPLY=skip` leaves `apply.js` to be run separately. That branch has not been run on a server.
 Overrides for rehearsals: `PROJECT`, `COMPOSE_FILE`, `MONGO_CONTAINER`, `MONGO_SELF`, `SECRETS`, `REDIS_DATA`,
 `DATA_DIR`, `BACKUPS`. Not yet run against a real replica set: DR-2 is their first run.
