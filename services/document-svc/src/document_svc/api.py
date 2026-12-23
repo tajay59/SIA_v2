@@ -14,7 +14,7 @@ from cimh_common.auth import Principal
 from cimh_common.authz import current_principal, require_scope, require_staff
 from cimh_common.blobs import http_date, parse_range
 from cimh_common.clients import LABELS_WRITE
-from cimh_common.errors import ProblemError, forbidden, not_found
+from cimh_common.errors import ProblemError, not_found
 
 from .files import GridFileStore
 from .service import DocumentService
