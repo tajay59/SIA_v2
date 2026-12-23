@@ -5,7 +5,7 @@
 | **Document status** | DRAFT |
 | **Document owner** | T. Edwards |
 | **Related documents** | [PRD](PRD.md) · TAD (planned) · BSD (planned) · API Spec (planned) · [Documentation Index](DOCUMENTATION_INDEX.md) |
-| **Last updated** | 2026-11-06 |
+| **Last updated** | 2026-12-23 |
 
 ---
 
@@ -14,6 +14,8 @@
 This document defines the **tools, techniques and infrastructure** used to build the CIMH Stores Platform v2 (SHOP, SIA web, SIA Mobile and the backend microservices), and the **technical requirements** they must meet. It turns the product requirements in the [PRD](PRD.md) into technical, measurable terms.
 
 How the parts connect is covered in the Technical Architecture Document (TAD). Field-level data definitions are in the Background Schema Document (BSD).
+
+**Two set-ups.** The platform runs either with everything of its own (development, CI, staging demo) or, in production, with the suite's sign-in service and shared database, broker and mail service. [TAD §3.1](TAD.md#31-two-set-ups) defines both. The requirements below were written for the first. Where the second meets a requirement in another way, §4.2.1 (sign-in) and §6.5 (infrastructure) say how. **The second is built but not deployed yet.**
 
 **Requirement IDs:** `TR-<area>-<n>`. Priority uses the same scale as the PRD: **Must / Should / Could**.
 
@@ -50,7 +52,7 @@ These figures are used to size the system and set the targets in section 5. Re-c
 | QR / barcode | **segno** (QR), **python-barcode** | Replaces PyQRCode |
 | Image processing | **Pillow**; **rembg** + **onnxruntime-gpu** (CUDA) on the host's GPUs (media-worker only) | ML libraries are kept out of the API images |
 | Password hashing | **argon2-cffi** (Argon2id) | Existing Werkzeug hashes are upgraded to Argon2id at each user's next login |
-| JWT | **PyJWT** | Signed with EdDSA (Ed25519) or RS256 so services can verify tokens without the private key |
+| JWT | **PyJWT** | Signed with ES256 (ECDSA P-256), so services can verify tokens without the private key. No other algorithm is accepted |
 | Email | **aiosmtplib** + **Jinja2** templates | |
 | Shipping | No carrier APIs. Staff/admin record each shipment (carrier FedEx, DHL, UPS, Hand delivered or Other with a pasted https link; tracking number) manually | The existing FedEx API code is removed |
 | Testing | **pytest**, pytest-asyncio, **testcontainers** (MongoDB, Kafka, Redis), **Schemathesis** (API contract tests) | |
@@ -118,13 +120,29 @@ Both apps live in one repository (pnpm workspace) with shared packages for the A
 |---|---|---|
 | TR-AUTH-1 | identity-svc issues **access tokens (15 min)** and **refresh tokens (7 days, a new one issued on every use)**. If an already-used refresh token is presented again, all of that user's sessions are revoked. | Must |
 | TR-AUTH-2 | Web: tokens are in `HttpOnly; Secure; SameSite=Lax` cookies, with double-submit CSRF protection on requests that change state. Mobile: `Authorization: Bearer` header. | Must |
-| TR-AUTH-3 | Services verify tokens locally with identity-svc's public keys, published as a JWKS (JSON Web Key Set). Revoked token IDs are checked in Redis. | Must |
+| TR-AUTH-3 | Services verify tokens locally with identity-svc's public keys, published as a JWKS (JSON Web Key Set). Revoked token IDs are checked in Redis. Only ES256 with `typ: at+jwt` is accepted; the audience and the roles in the token decide what the caller may do. | Must |
 | TR-AUTH-4 | Tokens are issued only to accounts with status `ACTIVE`. `staff`/`admin` are required for SIA and Mobile; `@cimh.edu.bb` accounts can never submit requests. | Must |
 | TR-AUTH-5 | Every endpoint declares its required role. Every resource access is checked against the owner or the user's organisation. Automated tests cover requests made with another user's IDs. | Must |
 | TR-AUTH-6 | Login is rate limited per IP and per account. After 5 failed attempts, the account is locked for 15 min, with each further lockout lasting longer. | Must |
 | TR-AUTH-7 | Passwords: at least 12 characters, checked against known-breached passwords (Have I Been Pwned k-anonymity API, or an offline list), hashed with Argon2id. | Must |
-| TR-AUTH-8 | Verification and reset codes: 6 digits, hashed when stored, valid 15 min, 5 attempts. Kept in `temp` with a TTL index. | Must |
+| TR-AUTH-8 | Verification and reset codes: 6 digits, hashed when stored, valid 15 min, 5 attempts. Kept in `temp` with a TTL index. *(own mode)* | Must |
 | TR-AUTH-9 | Multi-factor sign-in (TOTP authenticator app) is **required** for `admin` accounts; admin sessions last at most 8 h. | Must |
+
+| TR-AUTH-10 | Services call each other with a **client-credentials token** (15 min) that each fetches with its own client id and secret. The called endpoint checks the token's scope. | Must |
+| TR-AUTH-11 | `AUTH_MODE` (`own` or `suite`) decides who signs people in. It has no default: a service without it does not start. | Must |
+
+#### 4.2.1 With the suite's sign-in service (`AUTH_MODE=suite`)
+
+The table above describes `own` mode. In `suite` mode:
+
+| ID | How it is met |
+|---|---|
+| TR-AUTH-1 | The sign-in service issues the tokens. identity-svc keeps them on the server and refreshes them, one process at a time across both hosts. A sign-in lasts just under 7 days, however much it is used |
+| TR-AUTH-2 | Web: an `HttpOnly; Secure; SameSite=Lax` cookie with a random session handle, never a token. Changes need the CSRF token **and** the app's own `Origin`. Mobile: the handle is sent as `Authorization: Bearer`. The gateway swaps the handle for the token |
+| TR-AUTH-3 | The same local check, against the sign-in service's public keys. No revocation list: ending the session is enough |
+| TR-AUTH-4 | The sign-in service issues tokens only to people with a role in SHOP or SIA. The rest of the requirement is unchanged and is checked by the services |
+| TR-AUTH-5, -10 | Unchanged. Service tokens come from the sign-in service |
+| TR-AUTH-6, -7, -8, -9 | Belong to the sign-in service: lockout, password rules, codes, second factor (required there for every staff role, not only for admins) |
 
 ### 4.3 Data (MongoDB)
 | ID | Requirement | Priority |
@@ -240,8 +258,24 @@ Both apps live in one repository (pnpm workspace) with shared packages for the A
 - Staging is **stopped during production load peaks and while load tests run against production-sized data**. Load tests at full scale (TR-PERF-3) are run with staging as the only active stack, outside business hours.
 - If memory use stays above 85% (alert), the first step is upgrading the host to 64 GB.
 
-### 6.4 GPUs
+### 6.4 GPUs (stand-alone set-up)
 The two 6 GB GPUs are used by **media-worker** for background removal (rembg/onnxruntime-gpu) and image processing. One media-worker replica is pinned to each GPU through Compose `deploy.resources.reservations.devices`. If a GPU is unavailable, the worker falls back to the CPU.
+
+### 6.5 Suite set-up (production, not deployed yet)
+
+Sections 6.1 to 6.4 describe the stand-alone set-up. In the suite set-up the platform runs on **two hosts behind a load balancer** and brings no database, broker or mail server of its own. The containers, their memory limits and the settings are in [INFRASTRUCTURE §15](INFRASTRUCTURE.md#15-suite-set-up-two-hosts-and-shared-services).
+
+| ID | How it is met in the suite set-up |
+|---|---|
+| TR-API-6 | Keys are kept 24 h in MongoDB instead of Redis, because each host has its own Redis (`SHARED_STATE=mongo`) |
+| TR-DATA-1 | Unchanged, on the shared replica set. Services have no right to change the schema; a separate step does that before they start (TAD §6.5) |
+| TR-MSG-3 | No schema registry: the event models in the code and their tests are the check |
+| TR-MSG-4 | One shared broker, so replication factor 1 and `min.insync.replicas=1`. Producers stay idempotent |
+| TR-FILE-1, -4, -5 | Files are in MongoDB GridFS. document-svc streams protected files itself; the gateway caches product images (TAD §6.6) |
+| TR-FILE-6, TR-REC-1 | One backup of the shared database covers data and files |
+| TR-MAIL-1, -3 | notification-svc sends one event per mail; the suite's mail service holds the templates and sends |
+| TR-AVAIL-2, TR-SCALE-1 | Either host can serve all traffic. The background processes and ClamAV run on host 1 only |
+| TR-SEC-1 | The load balancer ends TLS. The gateway speaks HTTP and trusts forwarded addresses only from it |
 
 ## 7. Environments
 
@@ -251,6 +285,8 @@ The two 6 GB GPUs are used by **media-worker** for background removal (rembg/onn
 | **CI** | GitHub Actions runners | Temporary containers created per test run | Tests |
 | **Staging** | The **main host**, in a separate Compose project with lower resource limits | Anonymised copy of production | Acceptance testing, migration dry-runs, load tests |
 | **Production** | Main host + 2 Pis | Live | Live service |
+
+Production moves to the suite set-up (§6.5): two hosts and shared services. The stand-alone stack on the main host and the two Pis stays in the repository; CI rehearses it.
 
 ## 8. Source control and CI/CD
 
@@ -275,7 +311,7 @@ The two 6 GB GPUs are used by **media-worker** for background removal (rembg/onn
 ## 10. Constraints
 
 1. **Docker Compose only:** no Kubernetes or other orchestrator.
-2. **Local file storage only:** no S3 or other cloud object storage.
+2. **Local file storage only:** no S3 or other cloud object storage. GridFS in the database counts as local.
 3. **No online payments.**
 4. **MongoDB is required** as the main database; one `inventory` database; existing collection names are kept.
 5. **nginx** is the only edge component (no cloud CDN or WAF).

@@ -1,6 +1,6 @@
 # ADR-0004: Replica set with the primary on the main host and secondaries on two Raspberry Pi 5
 
-- Status: Accepted (2026-11-06)
+- Status: Accepted (2026-11-06); amended by ADR-0018: production uses the shared replica set, this one belongs to the stand-alone set-up
 - Related: TRD §6, INFRASTRUCTURE §5.1, DISASTER_RECOVERY run book, ADR-0013
 
 ## Context
