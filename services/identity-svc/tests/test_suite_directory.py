@@ -113,7 +113,8 @@ def test_an_entry_that_was_not_active_becomes_active(suite: SuiteCtx) -> None:  
     suite.sign_in("shop")
     acc = account(suite)
     assert acc["status"] == "ACTIVE"
-    assert acc["statusHistory"][-1]["by"] == "signin"
+    assert acc["statusHistory"][-1]["from"] == "SUSPENDED"
+    assert acc["statusHistory"][-1]["to"] == "ACTIVE"
 
 
 def test_another_entry_with_the_same_email_refuses_the_sign_in(suite: SuiteCtx) -> None:  # noqa: F811

@@ -109,7 +109,9 @@ class Settings:
     oidc_jwks_urls: tuple[str, ...] = ()  # server-to-server; default: the discovery document's jwks_uri
     oidc_scope: str = "openid profile email"
     oidc_timeout: float = 4.0  # seconds, per URL tried
-    session_ttl: int = 7 * 24 * 3600  # the sign-in service's refresh tokens end 7 days after sign-in
+    # The sign-in service's refresh tokens end 7 days after sign-in. A session ends a little earlier, so its
+    # last refresh is never the one that is refused (a refused refresh ends the person's other app too).
+    session_ttl: int = 7 * 24 * 3600 - 300
     session_refresh_before: int = 60  # refresh when the access token has less than this left
     session_lease_seconds: int = 20  # how long one process may hold a session's refresh
     signin_state_ttl: int = 10 * 60

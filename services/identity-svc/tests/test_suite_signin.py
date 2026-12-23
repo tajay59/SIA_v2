@@ -150,7 +150,7 @@ def test_session_and_csrf_cookie_flags(suite: SuiteCtx) -> None:  # noqa: F811
     assert "SameSite=lax" in session
     assert "Path=/api;" in session + ";"
     assert "Domain" not in session
-    assert f"Max-Age={7 * 24 * 3600}" in session
+    assert f"Max-Age={7 * 24 * 3600 - 300}" in session
     csrf = cookies["csrf_token"]
     assert "HttpOnly" not in csrf
     assert "Secure" in csrf
@@ -198,7 +198,7 @@ def test_tokens_are_sealed_and_the_handle_is_stored_only_as_a_hash(suite: SuiteC
     # Sealed for this session only: another session's id does not open it.
     with pytest.raises(Exception):  # noqa: B017, PT011  (cryptography's InvalidTag)
         suite.sessions.env.open(doc["tokens"], "SES-other")
-    assert doc["expiresAt"] - doc["createdAt"] == timedelta(days=7)
+    assert doc["expiresAt"] - doc["createdAt"] == timedelta(days=7, minutes=-5)
     assert doc["app"] == "shop"
     assert doc["kind"] == "web"
     assert doc["version"] == 1

@@ -67,6 +67,8 @@ POLL_SECONDS = 0.1
 # A waiter gives the holder its whole lease and this much more, then answers 503.
 WAIT_MARGIN_SECONDS = 5.0
 ROLE_RANK = {"user": 1, "staff": 2, "admin": 3}
+SIGNIN_ACTOR = {"id": "svc:identity", "name": "identity-svc", "role": "service"}
+SIGNIN_REASON = "Signed in through the sign-in service"
 UNKNOWN_COUNTRY = "ZZ"  # ISO 3166 user-assigned code: not known yet
 
 
@@ -417,7 +419,9 @@ class Directory:
                     "organisationId": org_id,
                     "organisationText": None,
                     "addresses": [],
-                    "statusHistory": [{"status": "ACTIVE", "at": now, "by": "signin"}],
+                    "statusHistory": [
+                        {"from": None, "to": "ACTIVE", "by": SIGNIN_ACTOR, "at": now, "reason": SIGNIN_REASON}
+                    ],
                     "mfa": {"enabled": False},
                     "suite": {"roles": app_roles, "emailVerified": bool(id_claims.get("email_verified"))},
                     "outbox": [],
@@ -454,7 +458,14 @@ class Directory:
                 return dict(acc)
             update: dict[str, Any] = {"$set": {**changes, "updatedAt": now}, "$inc": {"version": 1}}
             if "status" in changes:  # the sign-in service decides who is active
-                update["$push"] = {"statusHistory": {"status": "ACTIVE", "at": now, "by": "signin"}}
+                entry = {
+                    "from": acc.get("status"),
+                    "to": "ACTIVE",
+                    "by": SIGNIN_ACTOR,
+                    "at": now,
+                    "reason": SIGNIN_REASON,
+                }
+                update["$push"] = {"statusHistory": entry}
             try:
                 await self.accounts.update_one({"id": sub}, update)
             except DuplicateKeyError as exc:
@@ -485,10 +496,16 @@ def safe_return_to(value: str | None) -> str:
     return value
 
 
-def _unverified_claims(token: str) -> dict[str, Any]:
-    claims = jwt.decode(token, options={"verify_signature": False})
+def _claims_as_issued(token: str) -> dict[str, Any]:
+    """The claims of an access token that has just come from the sign-in service's token endpoint, read without
+    checking the signature: only to learn when it expires and whose it is. Every service that is given the
+    token checks its signature; nothing here trusts these claims for access."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ValueError("not a JWT")
+    claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
     if not isinstance(claims, dict):
-        raise jwt.InvalidTokenError("claims")
+        raise ValueError("not a JWT")
     return claims
 
 
@@ -689,7 +706,9 @@ class SessionService:
                     },
                 )
                 if taken.modified_count == 1:
-                    return await self._refresh(doc, owner, remaining)
+                    # Shielded: if this request goes away mid-refresh, the rotation still has to be saved,
+                    # or the next refresh would present a token the sign-in service has already replaced.
+                    return await asyncio.shield(self._refresh(doc, owner, remaining))
                 continue
             if remaining > WAIT_BELOW_SECONDS:
                 return self._open(doc)["access"]
@@ -705,7 +724,7 @@ class SessionService:
                 self.provider.refresh(client, old["refresh"]), timeout=self.s.session_lease_seconds - 2
             )
             access = body["access_token"]
-            claims = _unverified_claims(access)
+            claims = _claims_as_issued(access)
             expires = datetime.fromtimestamp(int(claims["exp"]), UTC)
             if claims.get("sub") != doc["sub"]:
                 raise ProviderUnavailable("token for another subject")
@@ -719,7 +738,7 @@ class SessionService:
             # Anything else (a wrong client secret, say) is this deployment's fault, not the person's.
             log.error("refresh refused by the sign-in service: %s", exc.error)
             return await self._give_up(doc, owner, old, remaining)
-        except (ProviderUnavailable, TimeoutError, jwt.PyJWTError, KeyError, ValueError, TypeError) as exc:
+        except (ProviderUnavailable, TimeoutError, KeyError, ValueError, TypeError) as exc:
             log.warning("refresh failed: %s", type(exc).__name__)
             return await self._give_up(doc, owner, old, remaining)
         refresh = body.get("refresh_token")

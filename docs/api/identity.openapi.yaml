@@ -187,7 +187,7 @@ paths:
         updates the person's directory entry (id = the sign-in service's `sub`) and organisation record (id =
         its `org_id`), stores the tokens sealed in `sessions`, and redirects into the app with two cookies: the
         session handle (`stores_session` for SHOP, `sia_session` for SIA; host-only, `HttpOnly`, `Secure`,
-        `SameSite=Lax`, path `/api`, 7 days; only its SHA-256 is stored) and the readable `csrf_token`.
+        `SameSite=Lax`, path `/api`, just under 7 days; only its SHA-256 is stored) and the readable `csrf_token`.
 
         A sign-in that fails after the state was recognised redirects to the app's `/login?error=<code>`:
         `access_denied` (the sign-in service refused, e.g. no role in the app), `no_access` (no role this
@@ -876,7 +876,7 @@ paths:
           token has less than a minute left it is refreshed at the sign-in service first; one process at a time
           per session, across all hosts (a lease on the session document).
         - A cookie that names no live session (signed out, ended by the sign-in service, a refused refresh,
-          older than 7 days): 401 `SESSION_ENDED`, `X-Session-State: ended`.
+          7 days old): 401 `SESSION_ENDED`, `X-Session-State: ended`.
         - A write (`POST`, `PUT`, `PATCH`, `DELETE`, or no `X-Original-Method`) with a session cookie must come
           from the app's own `Origin` and carry the CSRF token: 403 `CSRF_FAILED` otherwise.
         - The token has expired and the sign-in service cannot be reached: 503 (`Retry-After`). While the old

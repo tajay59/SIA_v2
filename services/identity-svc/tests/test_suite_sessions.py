@@ -160,7 +160,7 @@ def test_no_refresh_while_the_token_has_more_than_a_minute(suite: SuiteCtx) -> N
     (doc,) = suite.docs()
     assert doc["version"] == 2
     assert "lease" not in doc
-    assert doc["expiresAt"] - doc["createdAt"] == timedelta(days=7)  # a refresh does not extend the session
+    assert doc["expiresAt"] - doc["createdAt"] == timedelta(days=7, minutes=-5)  # a refresh does not extend the session
 
 
 def test_a_refused_refresh_ends_the_session_in_both_apps(suite: SuiteCtx) -> None:  # noqa: F811
@@ -419,6 +419,32 @@ def test_signing_out_during_a_refresh_does_not_hand_out_the_new_token(two: TwoPr
 
     assert asyncio.run(run()).status_code == 401
     assert two.a.docs() == []
+
+
+def test_a_caller_that_goes_away_mid_refresh_does_not_lose_the_rotation(two: TwoProcesses) -> None:
+    """The request behind a refresh is dropped after the sign-in service has rotated the token. The new tokens
+    are saved all the same; otherwise the next refresh would present the old one and end the session."""
+    two.a.sign_in("shop", person())
+    handle = two.a.handle("shop")
+    two.a.expire_access(0)
+
+    async def run() -> str:
+        two.provider.refresh_gate = asyncio.Event()
+        two.provider.refresh_started = asyncio.Event()
+        first = asyncio.create_task(two.a.sessions.access_token(handle, "shop"))
+        await asyncio.wait_for(two.provider.refresh_started.wait(), 5)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        two.provider.refresh_gate.set()
+        return str(await asyncio.wait_for(two.b.sessions.access_token(handle, "shop"), 5))
+
+    token = asyncio.run(run())
+    assert two.provider.refresh_count() == 1
+    (doc,) = two.a.docs()
+    assert doc["version"] == 2
+    assert "lease" not in doc
+    assert two.a.sessions._open(doc)["access"] == token
 
 
 def test_the_holder_saves_only_while_it_holds_the_lease(two: TwoProcesses) -> None:

@@ -216,16 +216,13 @@ async def session_for_gateway(request: Request) -> Response:
     if not handles:
         return Response(status_code=204, headers={**NO_STORE, STATE_HEADER: "none"})
     kind = "mobile" if bearer else "web"
+    # A write that rides on the cookie is checked before anything is looked up (one read per call below).
+    if not bearer and request.headers.get(METHOD_HEADER, "POST").upper() in UNSAFE_METHODS:
+        if not _origin_ok(request, app):
+            raise ProblemError(403, "CSRF_FAILED", "The request does not come from the application")
+        _check_csrf_header(request)
     token: str | None = None
     for handle in handles:
-        try:
-            await svc.find(handle, app, kind=kind)
-        except SessionEnded:
-            continue
-        if not bearer and request.headers.get(METHOD_HEADER, "POST").upper() in UNSAFE_METHODS | {"CONNECT", "TRACE"}:
-            if not _origin_ok(request, app):
-                raise ProblemError(403, "CSRF_FAILED", "The request does not come from the application")
-            _check_csrf_header(request)
         try:
             token = await svc.access_token(handle, app, kind=kind)
         except SessionEnded:
