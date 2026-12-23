@@ -1,15 +1,28 @@
 """Legacy SIA export (mongoexport JSON) -> v2 documents (MIGRATION_PLAN §5, M01-M07 + stock).
 
 Usage:  python tools/migrate/legacy_to_v2.py <export-dir> <out-dir>
+        python tools/migrate/legacy_to_v2.py <export-dir> <out-dir> --mode suite [--assign F] [--org-matches F]
+               [--suite-listing F] [--map map.json]
 
 Reads `inventory.<collection>.json` (canonical extended JSON arrays) and writes one extended-JSON file per
 target collection to <out-dir> (for `mongoimport --jsonArray`) plus `report.json`, which holds counts and
 ids only (no personal data). Pure function of its input: re-running gives the same documents apart from
 generated ids/timestamps. Files (M08) are handled by `files_to_v2.py`.
+
+`--mode own` (default) is the conversion for an installation that signs people in itself: nothing below applies.
+
+`--mode suite` is for an installation behind the suite's sign-in service, whose ids become ours (file formats in
+`suite_accounts.py`). Without `--map` it is the dry run: `report.json` (overlap with the sign-in service's
+accounts, customers with no organisation, organisation name matches: counts and ids), `org-matches.local.json`
+(organisation names for an admin to confirm) and, once nobody lacks an organisation, the import file
+`suite-import.json`. Exit code 1 while the "assign" list is not empty. With `--map` (what the import produced)
+M02-M07 write the sign-in service's ids for every account and organisation, accounts carry no password, and the
+run STOPS (exit code 3, nothing written) if an account or organisation is missing from the map.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import secrets
@@ -23,6 +36,9 @@ from typing import Any
 
 from bson import json_util
 from bson.decimal128 import Decimal128
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import suite_accounts
 
 NOW = datetime.now(UTC).replace(microsecond=0)
 MIGRATE = {"id": "svc:migrate", "name": "Legacy migration", "role": "system"}
@@ -299,8 +315,15 @@ def m01_misc(
 
 # ---------------------------------------------------------------------------------- M02 organisations + accounts
 def m02_accounts(
-    accounts: list[dict[str, Any]], orders: list[dict[str, Any]], rep: dict[str, Any], unknown_countries: Counter
+    accounts: list[dict[str, Any]],
+    orders: list[dict[str, Any]],
+    rep: dict[str, Any],
+    unknown_countries: Counter,
+    suite: suite_accounts.SuiteInputs | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """`suite` (mode suite): organisation ids derived from the name (the same on every run, so the import file
+    and the later conversion agree), staff in the staff organisation, institute customers in a client one,
+    assignments applied, and directory entries without any password field."""
     orgs: dict[str, dict[str, Any]] = {}
 
     def org_for(name: str, iso: str | None) -> dict[str, Any] | None:
@@ -311,7 +334,7 @@ def m02_accounts(
         org = orgs.get(key)
         if org is None:
             org = {
-                "id": "ORG" + secrets.token_hex(13).upper(),
+                "id": suite_accounts.org_ref(key) if suite else "ORG" + secrets.token_hex(13).upper(),
                 "name": clean,
                 "nameKey": key,
                 "country": iso or "BB",
@@ -335,6 +358,7 @@ def m02_accounts(
     assert cimh is not None
     cimh["emailDomains"] = ["cimh.edu.bb"]
     cimh["type"] = "met_service"
+    cimh_clients = org_for(suite_accounts.CIMH_CLIENTS_NAME, "BB") if suite else None
 
     # The account's organisation = the one on its most recent order (legacy accounts had no org field).
     latest: dict[str, dict[str, Any]] = {}
@@ -364,7 +388,11 @@ def m02_accounts(
         created = utc(a.get("timestamp")) or utc(a.get("registered")) or NOW
         verified = utc(a.get("registered")) or created
         org_id, org_text, acc_country = None, None, None
-        if is_cimh:
+        if suite and a["role"] in ("staff", "admin"):
+            org_id, acc_country = cimh["id"], "BB"
+        elif cimh_clients is not None and is_cimh:
+            org_id, acc_country = cimh_clients["id"], "BB"
+        elif is_cimh:
             org_id, acc_country = cimh["id"], "BB"
         elif a["id"] in latest:
             st = latest[a["id"]]["shipto"]
@@ -372,6 +400,12 @@ def m02_accounts(
             acc_country = country(st.get("country", ""), Counter())
             org = org_for(org_text or "", acc_country) if org_text else None
             org_id = org["id"] if org else None
+        if suite and org_id is None and a["id"] in suite.assign:
+            org_text = suite.assign[a["id"]]
+            org = org_for(org_text, acc_country)
+            org_id = org["id"] if org else None
+        if cimh_clients is not None and org_id == cimh["id"] and a["role"] not in ("staff", "admin"):
+            org_id = cimh_clients["id"]  # a customer whose request named the institute: never the staff organisation
         if not is_cimh and org_id is None:
             rep["review"].append(f"account {a['id']}: no organisation (no orders); admin to assign")
         doc: dict[str, Any] = {
@@ -406,6 +440,14 @@ def m02_accounts(
             doc["defaults"] = {"site": a.get("site", ""), "location": a.get("location", ""), "shelf": a["shelf"]}
         if a.get("address"):
             rep["warnings"].append(f"account {a['id']}: {len(a['address'])} free-text addresses not migrated")
+        if suite:
+            # A directory entry: the sign-in service holds the password and the second factor.
+            for gone in ("passwordHash", "legacyPasswordHash", "failedLogins"):
+                del doc[gone]
+            doc["suite"] = {
+                "roles": suite_accounts.roles_for(doc["role"], a["id"] in active_ids),
+                "emailVerified": True,
+            }
         out.append(doc)
     rep["counts"]["accounts"] = Counter(f"{d['role']}{'/cimh' if d['isCimh'] else ''}" for d in out)
     rep["counts"]["organisations"] = len(orgs)
@@ -778,9 +820,23 @@ def m07_orders(
     return out
 
 
-def main() -> None:
-    src, dst = Path(sys.argv[1]), Path(sys.argv[2])
-    dst.mkdir(parents=True, exist_ok=True)
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    ap.add_argument("src", type=Path)
+    ap.add_argument("dst", type=Path)
+    ap.add_argument("--mode", choices=("own", "suite"), default="own")
+    ap.add_argument("--map", type=Path, dest="map_file", help="suite: the import's map (ref -> sub, org -> org_id)")
+    ap.add_argument("--assign", type=Path, help="suite: organisations for customers without one")
+    ap.add_argument("--org-matches", type=Path, help="suite: organisation matches confirmed by an admin")
+    ap.add_argument("--suite-listing", type=Path, help="suite: accounts and organisations already there")
+    args = ap.parse_args(argv)
+    src, dst = args.src, args.dst
+    suite = None
+    if args.mode == "suite":
+        suite = suite_accounts.SuiteInputs.load(args.assign, args.org_matches, args.suite_listing)
+    elif args.map_file or args.assign or args.org_matches or args.suite_listing:
+        ap.error("--map, --assign, --org-matches and --suite-listing need --mode suite")
+    MAPPINGS.clear()
     rep: dict[str, Any] = {"generatedAt": NOW.isoformat(), "counts": {}, "warnings": [], "review": []}
     unknown_countries: Counter = Counter()
     accounts, orders = load(src, "accounts"), load(src, "orders")
@@ -795,7 +851,7 @@ def main() -> None:
         "misc": len(misc),
     }
 
-    accounts_v2, organisations = m02_accounts(accounts, orders, rep, unknown_countries)
+    accounts_v2, organisations = m02_accounts(accounts, orders, rep, unknown_countries, suite)
     by_acc = {a["id"]: a for a in accounts_v2}
     misc_v2, project_codes = m01_misc(misc, products, by_acc, rep)
     products_v2 = m03_products(products, project_codes, rep)
@@ -810,8 +866,7 @@ def main() -> None:
             f"{sum(unknown_countries.values())} address(es) with an unmapped country: "
             + ", ".join(sorted(unknown_countries))
         )
-
-    for name, docs in {
+    collections = {
         "accounts": accounts_v2,
         "organisations": organisations,
         "misc": misc_v2,
@@ -820,7 +875,49 @@ def main() -> None:
         "stock": stock,
         "history": history_v2,
         "orders": orders_v2,
-    }.items():
+    }
+
+    code = 0
+    import_file = None
+    if suite:
+        rep["mode"] = "suite"
+        rep["suite"] = suite_accounts.dry_run_report(accounts_v2, organisations, suite)
+        matches = suite_accounts.organisation_matches(organisations, suite)
+        try:
+            if args.map_file:
+                if rep["suite"]["assign"]:
+                    raise suite_accounts.SuiteMigrationError(
+                        f"{len(rep['suite']['assign'])} customer(s) have no organisation: give the --assign file "
+                        "the import file was made with; nothing was written",
+                        ["accounts: " + ", ".join(rep["suite"]["assign"])],
+                    )
+                kept = {a["email"]: a["id"] for a in accounts_v2}
+                alias = {a["id"]: kept[a["email"].strip().lower()] for a in accounts}
+                suite_accounts.apply_map(collections, suite_accounts.IdMap.load(args.map_file), alias, suite, rep)
+            elif rep["suite"]["assign"]:
+                code = 1
+            else:
+                import_file = suite_accounts.build_import(accounts_v2, organisations, suite)
+        except suite_accounts.SuiteMigrationError as exc:
+            print(f"STOPPED: {exc.summary}", file=sys.stderr)
+            for line in exc.lines:
+                print(f"  {line}", file=sys.stderr)
+            return 3
+        dst.mkdir(parents=True, exist_ok=True)
+        if not args.map_file:
+            # Dry run: reports (and the import file once it can be written); the collections need the map.
+            collections = {}
+            (dst / suite_accounts.MATCHES_FILE).write_text(
+                json.dumps({"matches": matches}, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            if import_file is not None:
+                (dst / suite_accounts.IMPORT_FILE).write_text(
+                    json.dumps(import_file, indent=1, ensure_ascii=False), encoding="utf-8"
+                )
+            rep["suite"]["importFile"] = suite_accounts.IMPORT_FILE if import_file is not None else None
+
+    dst.mkdir(parents=True, exist_ok=True)
+    for name, docs in collections.items():
         (dst / f"{name}.json").write_text(
             json_util.dumps(docs, json_options=json_util.CANONICAL_JSON_OPTIONS), encoding="utf-8"
         )
@@ -828,14 +925,18 @@ def main() -> None:
     (dst / "report.json").write_text(json.dumps(rep, indent=2, default=dict), encoding="utf-8")
     # Full table incl. personal free text: stays next to the export (git-ignored `db/`), for the reviewers only.
     (dst / "mappings.local.json").write_text(json.dumps(mapping_tables(local=True), indent=2), encoding="utf-8")
-    print(
-        json.dumps(
-            {"counts": rep["counts"], "warnings": len(rep["warnings"]), "review": len(rep["review"])},
-            indent=1,
-            default=dict,
+    summary = {"counts": rep["counts"], "warnings": len(rep["warnings"]), "review": len(rep["review"])}
+    if suite:
+        summary["suite"] = rep["suite"]
+    print(json.dumps(summary, indent=1, default=dict))
+    if code:
+        print(
+            f"{len(rep['suite']['assign'])} customer(s) have no organisation (report.json suite.assign): "
+            "give each one in the --assign file; the import file was not written",
+            file=sys.stderr,
         )
-    )
+    return code
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
