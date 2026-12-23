@@ -127,6 +127,8 @@ class TokenMint:
         self.issuer = issuer
         self.kid = kid
         self.emails: dict[str, str] = {}  # sub -> email, served by `directory`
+        # ES256 is ECDSA on P-256 by definition (RFC 7518); the token format fixes the curve.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         self.private = ec.generate_private_key(ec.SECP256R1())
 
     def jwks(self) -> dict[str, Any]:

@@ -109,6 +109,8 @@ class KeyRing:
                 )
             self.private: ec.EllipticCurvePrivateKey = key
         else:  # dev/test only: an ephemeral key (tokens die with the process)
+            # ES256 is ECDSA on P-256 by definition (RFC 7518); the token format fixes the curve.
+            # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
             self.private = ec.generate_private_key(ec.SECP256R1())
         self.kid = _kid(self.private.public_key())
         self.public_keys: list[ec.EllipticCurvePublicKey] = [self.private.public_key()]
