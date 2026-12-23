@@ -11,7 +11,7 @@ location = /_session {
   proxy_set_header Connection "";
   proxy_set_header Upgrade "";
   proxy_set_header Content-Length "";
-  proxy_set_header Host $host;
+  proxy_set_header Host $http_host;
   proxy_set_header X-Session-App $session_app;
   proxy_set_header X-Original-Method $request_method;
   proxy_set_header X-Real-IP $remote_addr;

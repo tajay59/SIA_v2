@@ -196,6 +196,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: read, packages: write, id-token: write }
     strategy:
+      # One image failing to build or scan must not cancel the others.
+      fail-fast: false
       matrix:
         service: [hello-svc, identity-svc, catalog-svc, media-worker, inventory-svc, order-svc, document-svc, notification-svc]
         # The gateway (nginx + the SHOP and SIA web builds) has its Dockerfile outside services/.

@@ -47,7 +47,7 @@ server {
     return 200 "media $msec $request_id\n";
   }
   location / {
-    return 200 "uri=[$request_uri] method=[$request_method] auth=[$http_authorization] realip=[$http_x_real_ip] xff=[$http_x_forwarded_for] proto=[$http_x_forwarded_proto] range=[$http_range] ifrange=[$http_if_range] app=[$http_x_session_app]\n";
+    return 200 "uri=[$request_uri] method=[$request_method] auth=[$http_authorization] realip=[$http_x_real_ip] xff=[$http_x_forwarded_for] proto=[$http_x_forwarded_proto] range=[$http_range] ifrange=[$http_if_range] app=[$http_x_session_app] host=[$http_host]\n";
   }
 }
 STUB
@@ -103,6 +103,7 @@ sleep 1
 status 200 "suite: API call with a session" -H "$SENT" -b stub=active "$SHOP/api/orders/v1/requests?x=1"
 has "Authorization replaced by the session's token (SHOP, GET)" "auth=[Bearer stub.shop.GET]"
 has "request URI kept" "uri=[/api/orders/v1/requests?x=1]"
+has "Host kept with its port (services compare it with Origin)" "host=[127.0.0.1:8101]"
 has "session headers do not reach the service" "app=[]"
 status 200 "suite: write with a session on SIA" -X POST -H "$SENT" -b stub=active "$SIA/api/inventory/v1/scans"
 has "Authorization replaced (SIA, POST)" "auth=[Bearer stub.sia.POST]"
@@ -112,6 +113,7 @@ status 200 "suite: upload path with a session" -X POST -b stub=active -d x "$SIA
 has "upload path: Authorization replaced" "auth=[Bearer stub.sia.POST]"
 status 200 "suite: announcement socket path" -H "$SENT" -b stub=active "$SHOP/api/catalog/v1/announcements/stream"
 has "socket path: Authorization replaced" "auth=[Bearer stub.shop.GET]"
+has "socket path: Host kept with its port" "host=[127.0.0.1:8101]"
 
 status 401 "suite: ended session" -b stub=ended "$SHOP/api/orders/v1/requests"
 has "401 says SESSION_ENDED" '"code":"SESSION_ENDED"'
