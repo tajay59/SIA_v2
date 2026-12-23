@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from identity_svc import security as sec
@@ -94,26 +95,27 @@ def test_hibp_found_not_found_and_fail_open(monkeypatch: pytest.MonkeyPatch) -> 
     assert asyncio.run(sec.no_breach_check("x")) is False
 
 
-def _pem(key: Ed25519PrivateKey) -> str:
+def _pem(key: Any) -> str:
     return key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
     ).decode()
 
 
 def test_keyring_from_pem_with_previous_key() -> None:
-    old, new = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    old, new = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
     old_pub = old.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
     ring = KeyRing(_pem(new), old_pub.decode())
     jwks = ring.jwks()["keys"]
     assert len(jwks) == 2  # rotation: old tokens stay verifiable
     assert jwks[0]["kid"] == ring.kid
-    from cryptography.hazmat.primitives.asymmetric.ec import SECP256R1, generate_private_key
-
-    ec = generate_private_key(SECP256R1()).private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-    )
-    with pytest.raises(ValueError, match="Ed25519"):
-        KeyRing(ec.decode())
+    # The key type before this shape, and another curve: both refused, with the command that makes the right one.
+    for wrong in (Ed25519PrivateKey.generate(), ec.generate_private_key(ec.SECP384R1())):
+        with pytest.raises(ValueError, match="EC P-256"):
+            KeyRing(_pem(wrong))
+    # A previous public key of the wrong type is left out, not served.
+    stale = Ed25519PrivateKey.generate().public_key()
+    stale_pem = stale.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    assert len(KeyRing(_pem(new), stale_pem.decode()).jwks()["keys"]) == 1
 
 
 def test_settings_from_env_reads_secret_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -125,7 +127,7 @@ def test_settings_from_env_reads_secret_files(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setenv("HIBP_ENABLED", "false")
     monkeypatch.setenv("JWT_ISSUER", "https://id.test")
     (tmp_path / "data").write_text(base64.b64encode(b"k" * 32).decode())
-    pem = Ed25519PrivateKey.generate().private_bytes(
+    pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
     )
     (tmp_path / "jwt").write_bytes(pem)

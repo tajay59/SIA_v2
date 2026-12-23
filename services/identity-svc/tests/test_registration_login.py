@@ -311,14 +311,16 @@ def test_jwks_and_token_claims(ctx: Ctx) -> None:
     import jwt
 
     jwks = ctx.client.get(ctx.url("/.well-known/jwks.json")).json()
-    assert jwks["keys"][0]["crv"] == "Ed25519"
-    assert "d" not in jwks["keys"][0]  # never the private part
+    key = jwks["keys"][0]
+    assert (key["kty"], key["crv"], key["alg"], key["use"]) == ("EC", "P-256", "ES256", "sig")
+    assert "d" not in key  # never the private part
     ctx.seed_account("u@met.bb", org="ORG1")
     tok = ctx.login("u@met.bb")["accessToken"]
+    assert jwt.get_unverified_header(tok) == {"alg": "ES256", "kid": key["kid"], "typ": "at+jwt"}
     claims = jwt.decode(tok, options={"verify_signature": False})
     assert claims["exp"] - claims["iat"] == 900
-    assert claims["org"] == "ORG1"
-    assert claims["role"] == "user"
+    assert claims["org_id"] == "ORG1"
+    assert (claims["aud"], claims["roles"]) == ("stores", ["client"])
 
 
 def test_suspended_and_unverified_cannot_login(ctx: Ctx) -> None:

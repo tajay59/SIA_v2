@@ -1,34 +1,21 @@
 from __future__ import annotations
 
-import time
 from typing import Any
 
-import jwt
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
-from jwt.algorithms import OKPAlgorithm
 
-from cimh_common.auth import JwksCache, TokenVerifier
+from cimh_common.testing import TokenMint
 from hello_svc.main import build_app
 
-KEY = Ed25519PrivateKey.generate()
-
-
-async def _jwks() -> dict[str, Any]:
-    jwk: dict[str, Any] = OKPAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
-    jwk["kid"] = "k1"
-    return {"keys": [jwk]}
+MINT = TokenMint()
 
 
 def _token(role: str) -> str:
-    now = int(time.time())
-    claims = {"iss": "i", "aud": "a", "sub": "USR1", "role": role, "jti": "j", "iat": now, "exp": now + 60, "mfa": True}
-    return jwt.encode(claims, KEY, algorithm="EdDSA", headers={"kid": "k1"})
+    return MINT.token(role, "USR1")
 
 
 def client() -> TestClient:
-    verifier = TokenVerifier(JwksCache(_jwks), issuer="i", audience="a")
-    return TestClient(build_app(token_verifier=verifier, readiness_checks={}, configure_logs=False))
+    return TestClient(build_app(token_verifier=MINT.verifier(), readiness_checks={}, configure_logs=False))
 
 
 def test_greeting_public() -> None:

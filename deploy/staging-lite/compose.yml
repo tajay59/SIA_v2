@@ -54,7 +54,7 @@ services:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       REDIS_URL: redis://redis:6379/0
       JWT_ISSUER: https://sia.hashiz.store
-      JWT_AUDIENCE: cimh-stores
+      AUTH_MODE: own
       JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key
       DATA_KEY_FILE: /run/secrets/data_key
       CODE_PEPPER_FILE: /run/secrets/code_pepper
@@ -129,7 +129,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
       JWT_ISSUER: https://sia.hashiz.store
-      JWT_AUDIENCE: cimh-stores
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_catalog
       MEDIA_ROOT: /srv/sia-data
@@ -155,7 +155,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
       JWT_ISSUER: https://sia.hashiz.store
-      JWT_AUDIENCE: cimh-stores
+      AUTH_MODE: own
       PUSH_ORIGINS: https://sia.hashiz.store,https://store.hashiz.store
       PUSH_MAX_SOCKETS: "1000"
       LOG_LEVEL: INFO
@@ -210,7 +210,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
       JWT_ISSUER: https://sia.hashiz.store
-      JWT_AUDIENCE: cimh-stores
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
       DOCUMENT_URL: http://document-svc:8000
@@ -270,7 +270,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
       JWT_ISSUER: https://sia.hashiz.store
-      JWT_AUDIENCE: cimh-stores
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
       INVENTORY_URL: http://inventory-svc:8000
@@ -346,7 +346,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWKS_URL: http://identity-svc:8000/api/identity/v1/.well-known/jwks.json
       JWT_ISSUER: https://sia.hashiz.store
-      JWT_AUDIENCE: cimh-stores
+      AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       ORDER_URL: http://order-svc:8000
       SERVICE_SECRET_FILE: /run/secrets/service_secret_document

@@ -104,3 +104,89 @@ class AsyncMongoMock:
 
     async def command(self, *a: Any, **kw: Any) -> dict[str, Any]:
         return {"ok": 1}
+
+
+class TokenMint:
+    """Signs access tokens of the production shape for tests, from the service's own role names.
+
+    `token("staff", "USR2")` gives what the sign-in service would issue for a storekeeper signed in to SIA:
+    ES256, `typ: at+jwt`, `aud: sia`, `roles: ["storekeeper"]`. Tests keep saying `user` / `staff` / `admin` /
+    `service`, and the verifier under test does the real mapping.
+    """
+
+    SHAPES: dict[str, tuple[str, list[str]]] = {  # noqa: RUF012
+        "user": ("stores", ["client"]),
+        "staff": ("sia", ["storekeeper"]),
+        "admin": ("sia", ["sia_admin"]),
+        "service": ("stores-svc", ["service"]),
+    }
+
+    def __init__(self, issuer: str = "i", kid: str = "k1") -> None:
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        self.issuer = issuer
+        self.kid = kid
+        self.emails: dict[str, str] = {}  # sub -> email, served by `directory`
+        self.private = ec.generate_private_key(ec.SECP256R1())
+
+    def jwks(self) -> dict[str, Any]:
+        from jwt.algorithms import ECAlgorithm
+
+        jwk: dict[str, Any] = ECAlgorithm.to_jwk(self.private.public_key(), as_dict=True)
+        jwk.update(kid=self.kid, use="sig", alg="ES256")
+        return {"keys": [jwk]}
+
+    async def fetch(self) -> dict[str, Any]:
+        return self.jwks()
+
+    async def directory(self, account_id: str) -> dict[str, Any] | None:
+        """The accounts directory for `create_app(directory=...)`: the emails given to `token` / `bearer`."""
+        email = self.emails.get(account_id)
+        return None if email is None else {"id": account_id, "email": email}
+
+    def verifier(self, **kwargs: Any) -> Any:
+        from .auth import JwksCache, TokenVerifier
+
+        return TokenVerifier(JwksCache(self.fetch), issuer=self.issuer, **kwargs)
+
+    def claims(
+        self, role: str, sub: str = "USR1", *, mfa: bool = True, org: str | None = None, ttl: int = 3600
+    ) -> dict[str, Any]:
+        import time
+
+        aud, roles = self.SHAPES[role]
+        now = int(time.time())
+        claims: dict[str, Any] = {
+            "iss": self.issuer,
+            "sub": sub,
+            "aud": aud,
+            "roles": list(roles),
+            "jti": f"j-{sub}-{role}-{now}",
+            "iat": now,
+            "exp": now + ttl,
+        }
+        if role == "service":
+            claims["scope"] = ""
+        else:
+            claims["org_id"] = org
+            claims["sid"] = f"s-{sub}"
+        if not mfa:
+            claims["mfa"] = False  # only the `own` stand-in says this (Principal.mfa)
+        return claims
+
+    def sign(self, claims: dict[str, Any], *, typ: str = "at+jwt", kid: str | None = None) -> str:
+        import jwt
+
+        return jwt.encode(claims, self.private, algorithm="ES256", headers={"kid": kid or self.kid, "typ": typ})
+
+    def token(self, role: str, sub: str = "USR1", **kwargs: Any) -> str:
+        email = kwargs.pop("email", None)
+        if email is not None:  # never a claim: the token carries no email
+            self.emails[sub] = email
+        extra = {k: kwargs.pop(k) for k in list(kwargs) if k not in ("mfa", "org", "ttl")}
+        claims = self.claims(role, sub, **kwargs)
+        claims.update(extra)
+        return self.sign(claims)
+
+    def bearer(self, role: str, sub: str = "USR1", **kwargs: Any) -> dict[str, str]:
+        return {"Authorization": "Bearer " + self.token(role, sub, **kwargs)}

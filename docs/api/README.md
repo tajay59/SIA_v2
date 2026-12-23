@@ -52,7 +52,7 @@ Viewing: open any `.openapi.yaml` in the VS Code OpenAPI extension, Swagger Edit
 | SIA Mobile | `POST /auth/login` with `client: "mobile"` returns `accessToken` + `refreshToken` in the body (stored in Android Keystore). Send `Authorization: Bearer <accessToken>` |
 | Refresh | `POST /auth/refresh` issues a new access token **and a new refresh token**. Reusing an old refresh token revokes the whole session (`401 TOKEN_REUSE`) |
 | Services | `POST /internal/service-token` (internal network only) → 5-minute bearer token. Every `/internal/*` endpoint requires one and is **not routed by nginx** |
-| Token checks | Every service verifies the EdDSA signature using identity's JWKS (`/.well-known/jwks.json`, cached 10 min), then checks the Redis revocation list |
+| Token checks | Every service verifies the ES256 signature using identity's JWKS (`/.well-known/jwks.json`, cached 10 min), then checks the Redis revocation list |
 | Account status | Tokens are issued **only to ACTIVE accounts**. Login for other statuses returns `403` with a specific `code` |
 
 **Rate limits:**

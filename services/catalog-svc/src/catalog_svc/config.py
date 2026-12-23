@@ -15,7 +15,6 @@ class Settings:
     db_name: str = "inventory"
     jwks_url: str | None = None
     issuer: str = "https://identity.cimh.internal"
-    audience: str = "cimh-stores"
     # identity-svc internal API: checks that email-list members are staff/admin accounts.
     identity_url: str | None = None
     service_secret: str | None = None
@@ -37,9 +36,8 @@ class Settings:
             mongo_url=read_secret("MONGO_URL"),
             redis_url=read_secret("REDIS_URL"),
             db_name=env("MONGO_DB", cls.db_name),
-            jwks_url=env("JWKS_URL"),
+            jwks_url=env("JWKS_URL"),  # one URL, or several with commas: first that answers
             issuer=env("JWT_ISSUER", cls.issuer),
-            audience=env("JWT_AUDIENCE", cls.audience),
             identity_url=env("IDENTITY_URL"),
             service_secret=read_secret("SERVICE_SECRET"),
             media_root=env("MEDIA_ROOT", cls.media_root),

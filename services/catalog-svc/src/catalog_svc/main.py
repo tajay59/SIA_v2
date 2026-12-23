@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from cimh_common.app import create_app
-from cimh_common.auth import JwksCache, TokenVerifier, http_jwks_fetcher, redis_revocation_check
+from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
 
@@ -33,6 +33,7 @@ def build_app(
     redis: Any = None,
     token_verifier: TokenVerifier | None = None,
     lookup_account: AccountLookup | None = None,
+    directory: Directory | None = None,
     configure_logs: bool = True,
     create_view: bool = True,
 ) -> FastAPI:
@@ -48,14 +49,11 @@ def build_app(
     if token_verifier is None:
         if not s.jwks_url:
             raise RuntimeError("JWKS_URL is required")
-        token_verifier = TokenVerifier(
-            JwksCache(http_jwks_fetcher(s.jwks_url)),
-            issuer=s.issuer,
-            audience=s.audience,
-            is_revoked=redis_revocation_check(redis) if redis is not None else None,
-        )
+        token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
     if lookup_account is None and s.identity_url and s.service_secret:
         lookup_account = IdentityClient(s.identity_url, s.service_secret).account
+    if directory is None and lookup_account is not None:
+        directory = CachedDirectory(lookup_account)
 
     store = Store(db)
 
@@ -75,6 +73,7 @@ def build_app(
         "catalog-svc",
         version=os.environ.get("APP_VERSION", "0.1.0"),
         token_verifier=token_verifier,
+        directory=directory,
         readiness_checks=checks,
         configure_logs=configure_logs,
     )
@@ -121,12 +120,7 @@ def build_push_app(
     if token_verifier is None:
         if not s.jwks_url:
             raise RuntimeError("JWKS_URL is required")
-        token_verifier = TokenVerifier(
-            JwksCache(http_jwks_fetcher(s.jwks_url)),
-            issuer=s.issuer,
-            audience=s.audience,
-            is_revoked=redis_revocation_check(redis) if redis is not None else None,
-        )
+        token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
     store = Store(db)
 
     async def mongo_ok() -> bool:

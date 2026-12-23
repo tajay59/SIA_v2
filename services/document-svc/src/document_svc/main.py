@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from cimh_common.app import create_app
-from cimh_common.auth import JwksCache, TokenVerifier, http_jwks_fetcher, redis_revocation_check
+from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
 from cimh_common.redis_client import redis_client
 
 from .api import router
@@ -27,6 +27,7 @@ def build_app(
     redis: Any = None,
     token_verifier: TokenVerifier | None = None,
     orders: Orders | None = None,
+    directory: Directory | None = None,
     publisher: Publisher | None = None,
     scanner: Scanner | None = None,
     configure_logs: bool = True,
@@ -37,16 +38,14 @@ def build_app(
             raise RuntimeError("JWKS_URL and REDIS_URL are required")
 
         redis = redis or redis_client(s.redis_url)
-        token_verifier = TokenVerifier(
-            JwksCache(http_jwks_fetcher(s.jwks_url)),
-            issuer=s.issuer,
-            audience=s.audience,
-            is_revoked=redis_revocation_check(redis),
-        )
+        token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
     if orders is None:
         if not (s.identity_url and s.order_url and s.service_secret):
             raise RuntimeError("IDENTITY_URL, ORDER_URL and SERVICE_SECRET are required")
-        orders = HttpOrders(identity_url=s.identity_url, order_url=s.order_url, secret=s.service_secret)
+        http_orders = HttpOrders(identity_url=s.identity_url, order_url=s.order_url, secret=s.service_secret)
+        orders = http_orders
+        if directory is None:
+            directory = CachedDirectory(http_orders.account)
     kafka: KafkaPublisher | None = None
     if publisher is None:
         if not s.kafka_bootstrap:
@@ -67,6 +66,7 @@ def build_app(
         "document-svc",
         version=os.environ.get("APP_VERSION", "0.1.0"),
         token_verifier=token_verifier,
+        directory=directory,
         readiness_checks={"volume": volume_ok, "scanner": scanner.ready},
         configure_logs=configure_logs,
     )

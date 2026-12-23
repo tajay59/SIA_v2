@@ -257,7 +257,9 @@ def tokens_mfa_uploads(c: httpx.Client, db: Any) -> None:
 
     # JWT forgery (T-06): alg none, HS256 keyed with the public JWKS, edited claims, unknown kid, expired.
     jwks = c.get(f"{ID}/.well-known/jwks.json").text.encode()
-    elevated = {**claims, "role": "admin", "mfa": True}
+    # Elevation in the token's own terms: an SIA admin (role comes from `aud` + `roles`), plus the claim of the
+    # shape before that, which must change nothing.
+    elevated = {**claims, "aud": "sia", "roles": ["sia_admin"], "role": "admin"}
     forged = {
         "alg none": f"{b64({'alg': 'none', 'typ': 'JWT'})}.{b64(elevated)}.",
         "HS256 with the JWKS as key": (lambda h, b: f"{h}.{b}." + b64(hmac.new(jwks, f"{h}.{b}".encode(),

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -11,39 +10,30 @@ from pathlib import Path
 from typing import Any
 
 import fakeredis.aioredis
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
-from jwt.algorithms import OKPAlgorithm
 
-from cimh_common.auth import JwksCache, TokenVerifier
-from cimh_common.testing import AsyncMongoMock
+from cimh_common.auth import TokenVerifier
+from cimh_common.testing import AsyncMongoMock, TokenMint
 from inventory_svc.config import Settings
 from inventory_svc.main import BASE, build_app
 
-KEY = Ed25519PrivateKey.generate()
+# Tokens of the production shape (ES256, `aud` + `roles`), minted from this service's own role names. The
+# emails given to `token` are served by MINT.directory, as the accounts directory does in production.
+MINT = TokenMint()
 SCHEMAS = Path(__file__).resolve().parents[3] / "packages" / "event-schemas" / "schemas"
 
 
-async def jwks() -> dict[str, Any]:
-    jwk: dict[str, Any] = OKPAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
-    jwk["kid"] = "k1"
-    return {"keys": [jwk]}
-
-
 def verifier() -> TokenVerifier:
-    return TokenVerifier(JwksCache(jwks), issuer="i", audience="a")
+    v: TokenVerifier = MINT.verifier()
+    return v
 
 
 # Tokens are minted when this module loads and reused all run: an hour, so a slow full run (coverage, ~6 min)
 # never sends expired ones (they were 5 min; order-svc's late tests got 401s, 2026-11-25).
 def token(role: str, sub: str = "USR1", email: str = "x@example.org", mfa: bool = True) -> dict[str, str]:
-    now = int(time.time())
-    claims = {"iss": "i", "aud": "a", "sub": sub, "role": role, "email": email, "jti": f"j-{sub}-{role}",
-              "iat": now, "exp": now + 3600, "mfa": mfa}  # fmt: skip
-    return {"Authorization": "Bearer " + jwt.encode(claims, KEY, algorithm="EdDSA", headers={"kid": "k1"})}
+    return MINT.bearer(role, sub, email=email, mfa=mfa)
 
 
 STAFF = token("staff", "USRSTAFF", "s@cimh.edu.bb")

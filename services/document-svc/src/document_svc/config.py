@@ -20,7 +20,6 @@ class Settings:
     redis_url: str | None = None
     jwks_url: str | None = None
     issuer: str = "https://identity.cimh.internal"
-    audience: str = "cimh-stores"
     # Sync HTTP (TAD §4.5): order-svc answers "may this user see/act on this request?" and gives the staff view
     # the PDFs are rendered from. Service token from identity-svc.
     identity_url: str | None = None
@@ -42,9 +41,8 @@ class Settings:
         env = os.environ.get
         return cls(
             redis_url=read_secret("REDIS_URL"),
-            jwks_url=env("JWKS_URL"),
+            jwks_url=env("JWKS_URL"),  # one URL, or several with commas: first that answers
             issuer=env("JWT_ISSUER", cls.issuer),
-            audience=env("JWT_AUDIENCE", cls.audience),
             identity_url=env("IDENTITY_URL"),
             order_url=env("ORDER_URL"),
             service_secret=read_secret("SERVICE_SECRET"),

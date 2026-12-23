@@ -474,7 +474,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public keys for verifying access tokens (EdDSA) */
+        /** Public keys for verifying access tokens (ES256) */
         get: {
             parameters: {
                 query?: never;

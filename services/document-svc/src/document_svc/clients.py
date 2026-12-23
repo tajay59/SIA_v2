@@ -94,6 +94,21 @@ class HttpOrders:
             raise unavailable("order-svc")
         return r
 
+    async def account(self, account_id: str) -> dict[str, Any] | None:
+        """identity-svc's record of a person (their email names them in the audit trail). None: no such account."""
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+                r = await client.get(
+                    f"{self.identity}/internal/accounts/{account_id}", headers=await self._auth(client)
+                )
+        except httpx.HTTPError as exc:
+            raise unavailable("identity-svc") from exc
+        if r.status_code == 404:
+            return None
+        if r.status_code >= 400:
+            raise unavailable("identity-svc")
+        return dict(r.json())
+
     async def access(self, rid: str, user: str) -> dict[str, Any] | None:
         r = await self._call("GET", f"{self.orders}/{rid}/access", params={"user": user})
         return None if r is None else dict(r.json())

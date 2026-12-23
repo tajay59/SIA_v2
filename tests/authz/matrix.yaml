@@ -312,7 +312,7 @@ endpoints:
     - staff
     - admin
     ownership: public
-    note: eddsa
+    note: es256
   GET /api/identity/v1/admin/accounts:
     roles:
     - staff

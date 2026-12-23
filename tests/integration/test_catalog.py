@@ -4,33 +4,20 @@
 
 from __future__ import annotations
 
-import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
-from jwt.algorithms import OKPAlgorithm
 
 pytestmark = pytest.mark.integration
 
-KEY = Ed25519PrivateKey.generate()
 
+def _mint() -> Any:
+    from cimh_common.testing import TokenMint
 
-async def _jwks() -> dict[str, Any]:
-    jwk: dict[str, Any] = OKPAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
-    jwk["kid"] = "k1"
-    return {"keys": [jwk]}
-
-
-def _staff() -> dict[str, str]:
-    now = int(time.time())
-    claims = {"iss": "i", "aud": "a", "sub": "USRS", "role": "staff", "email": "s@cimh.edu.bb", "jti": "j",
-              "iat": now, "exp": now + 3600, "mfa": True}  # fmt: skip
-    return {"Authorization": "Bearer " + jwt.encode(claims, KEY, algorithm="EdDSA", headers={"kid": "k1"})}
+    return TokenMint()
 
 
 def test_search_and_xuser_view_on_real_mongo(stack: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -39,17 +26,18 @@ def test_search_and_xuser_view_on_real_mongo(stack: Any, tmp_path: Path, monkeyp
     from catalog_svc.config import Settings
     from catalog_svc.main import build_app
     from catalog_svc.store import PUBLIC_FIELDS
-    from cimh_common.auth import JwksCache, TokenVerifier
 
     name = f"itest_{uuid.uuid4().hex[:8]}"
     db = AsyncMongoClient(stack.mongo_url, tz_aware=True)[name]
+    mint = _mint()
     app = build_app(
         Settings(media_root=str(tmp_path)),
         db=db,
-        token_verifier=TokenVerifier(JwksCache(_jwks), issuer="i", audience="a"),
+        token_verifier=mint.verifier(),
+        directory=mint.directory,
         configure_logs=False,
     )
-    staff = _staff()
+    staff = mint.bearer("staff", "USRS", email="s@cimh.edu.bb")
     base = "/api/catalog/v1"
     with TestClient(app) as client:
 

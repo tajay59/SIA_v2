@@ -7,56 +7,31 @@ supply own/other resources through fixtures.
 from __future__ import annotations
 
 import sys
-import time
 from pathlib import Path
-from typing import Any
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
-from jwt.algorithms import OKPAlgorithm
 
-from cimh_common.auth import JwksCache, TokenVerifier
+from cimh_common.testing import TokenMint
 from hello_svc.main import build_app
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "authz"))
 from authz_cases import Case, cases_for, endpoints_for
 
-KEY = Ed25519PrivateKey.generate()
+MINT = TokenMint()
 CASES = [c for ep, row in endpoints_for("/api/hello/v1").items() for c in cases_for(ep, row)]
-
-
-async def _jwks() -> dict[str, Any]:
-    jwk: dict[str, Any] = OKPAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
-    jwk["kid"] = "k1"
-    return {"keys": [jwk]}
 
 
 def _headers(actor: str) -> dict[str, str]:
     if actor == "anonymous":
         return {}
     role = "user" if actor == "cimh_user" else actor
-    email = "x@cimh.edu.bb" if actor == "cimh_user" else "x@example.org"
-    now = int(time.time())
-    claims = {
-        "iss": "i",
-        "aud": "a",
-        "sub": "USR1",
-        "role": role,
-        "email": email,
-        "jti": "j",
-        "iat": now,
-        "exp": now + 60,
-        "mfa": True,
-    }
-    return {"Authorization": "Bearer " + jwt.encode(claims, KEY, algorithm="EdDSA", headers={"kid": "k1"})}
+    return MINT.bearer(role, "USR1")
 
 
 @pytest.fixture(scope="module")
 def client() -> TestClient:
-    verifier = TokenVerifier(JwksCache(_jwks), issuer="i", audience="a")
-    return TestClient(build_app(token_verifier=verifier, readiness_checks={}, configure_logs=False))
+    return TestClient(build_app(token_verifier=MINT.verifier(), readiness_checks={}, configure_logs=False))
 
 
 def test_cases_were_generated() -> None:
