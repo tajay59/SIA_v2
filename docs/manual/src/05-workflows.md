@@ -97,4 +97,4 @@ document-svc checks the caller's permission: staff and admins always have access
 | Cancelled | Customer + staff (`cancellation` list) |
 | Low stock | Staff |
 
-All emails are sent by notification-svc through the CIMH mail server, at most once per event, with retries and the DLQ if sending keeps failing. In the suite set-up notification-svc decides who gets which mail and publishes one event per mail (`notify.outbound`); the suite's mail service holds the templates and sends. The account mails (first six rows, except suspension and what concerns erasure) are then the sign-in service's own.
+All emails are sent by notification-svc through the CIMH mail server, at most once per event, with retries and the DLQ if sending keeps failing. In the suite set-up notification-svc decides who gets which mail and publishes one event per mail (`notify.outbound`); the suite's mail service holds the templates and sends. The mails about registering and approving an account (the first four rows, except the suspension mail) then come from the sign-in service itself.

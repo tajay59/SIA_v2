@@ -55,6 +55,7 @@ The levels above run with the platform's own sign-in (`AUTH_MODE=own`). The set-
 | What | Where | Proves |
 |---|---|---|
 | Suite mode of each service | Unit and contract tests next to the code, with a stand-in sign-in service in the test process | Sign-in, sessions, refresh under a lease, approvals, account changes, mail events. Operations of the other mode answer 404 |
+| Who may call what | The authorisation matrix (`tests/authz/matrix.yaml`), checked in both modes | Each role gets the answer in the list; an operation that does not exist in a mode answers 404 to everybody |
 | Shared state, files in GridFS, schema step, sessions, one broker | `tests/integration` on real containers | Two processes agree on a lock or a key; a service without schema rights starts only on a matching schema |
 | Next MongoDB version | The same integration tests a second time with `ITEST_MONGO_IMAGE=mongo:9.0.9` (default: 8.0.30, the version the compose files run) | The shared database can be upgraded without a change here |
 | The gateway | `deploy/gateway/test.sh`: the real nginx configuration in front of stub services | Session check, header replacement, address lists, start refused on wrong settings |

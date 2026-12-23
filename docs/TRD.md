@@ -142,7 +142,7 @@ The table above describes `own` mode. In `suite` mode:
 | TR-AUTH-3 | The same local check, against the sign-in service's public keys. No revocation list: ending the session is enough |
 | TR-AUTH-4 | The sign-in service issues tokens only to people with a role in SHOP or SIA. The rest of the requirement is unchanged and is checked by the services |
 | TR-AUTH-5, -10 | Unchanged. Service tokens come from the sign-in service |
-| TR-AUTH-6, -7, -8, -9 | Belong to the sign-in service: lockout, password rules, codes, second factor (required there for every staff role, not only for admins) |
+| TR-AUTH-6, -7, -8, -9 | Belong to the sign-in service: lockout, password rules, codes, second factor (required there for every staff role, not only for admins). **The 8 h limit for admin sessions does not apply:** an admin's sign-in lasts as long as everybody's, just under 7 days |
 
 ### 4.3 Data (MongoDB)
 | ID | Requirement | Priority |

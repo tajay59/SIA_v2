@@ -10,7 +10,8 @@ For: the person who keeps CIMH Stores running day to day. Commands run on `sia-h
 | A service does not start | Read its last log line: usually the schema step has not run for this build, or a setting is missing |
 | Unlock an account, lost second factor, roles, suspension | At the sign-in service's administration page, not in SIA |
 | "I am signed out" | Normal once a week. For many people at once: is the sign-in service up? |
-| Secrets: JWT signing key, service secrets | Belong to the sign-in service; replace our copy in `SECRETS_DIR` on both hosts and restart |
+| Secrets: service and sign-in client secrets | Issued by the sign-in service; replace our copy in `SECRETS_DIR` on both hosts and restart |
+| Secrets: JWT signing key | We hold none; it is the sign-in service's own |
 | Secrets: `data_key` | SECURITY §7: empty the sessions first, then replace it on both hosts |
 
 ## Daily (5 minutes)

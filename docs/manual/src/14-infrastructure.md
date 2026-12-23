@@ -173,7 +173,7 @@ rs.initiate({
 
 | Kind | Mechanism |
 |---|---|
-| Secrets (passwords, keys, tokens; suite set-up: §15.5) | Docker **secrets** (files under `deploy/secrets/`, `0400`, owned by root), mounted at `/run/secrets/*`; services read `*_FILE` env vars |
+| Secrets (passwords, keys, tokens; suite set-up: §14.15.5) | Docker **secrets** (files under `deploy/secrets/`, `0400`, owned by root), mounted at `/run/secrets/*`; services read `*_FILE` env vars |
 | Non-secret config | `deploy/env/<env>.env` committed (URLs, feature flags, limits) |
 | Source of record | CIMH password manager (vault entry per secret), restored by `bootstrap` |
 | Rotation | `deploy/scripts/rotate-secret.sh <name>` (writes new secret, rolling restart, verifies health); schedule in SECURITY §7 |
@@ -278,7 +278,7 @@ Everything in §4–§7 and §10 steps 4–9 exists as code in `deploy/`; only t
 
 **MongoDB and the Linux kernel.** MongoDB 8.0.21–8.0.29 refuses to start on kernel 6.19+ (tcmalloc/rseq, SERVER-121912/SERVER-125742); 8.0.0–8.0.20 crashes there. All images are pinned to **mongo 8.0.30**, which runs on kernel ≤ 6.18 or ≥ 7.0.14 (not 6.19–7.0.13). Host OS kernels must be in those ranges; check before every kernel upgrade (bootstrap pins the kernel package).
 
-## 14.15. Suite set-up: two hosts and shared services
+## 14.15 Suite set-up: two hosts and shared services
 
 **Built, not deployed yet.** The rest of this chapter describes the stand-alone stack (`compose.prod.yml` and the two Pis): one host that runs everything itself. It stays in the repository, and CI rehearses it. Production moves to the set-up in this section ([ADR-0018](../adr/0018-production-on-the-suites-shared-infrastructure.md)): the platform is one application of the suite, on two hosts behind a load balancer, with the suite's sign-in service, database, broker and mail service.
 
@@ -365,6 +365,7 @@ The web apps are part of the gateway image, and their sign-in mode is fixed when
 | `ACCOUNT_URL`, `ACCOUNT_ADMIN_URL` | Its profile page and administration page, for links in the apps |
 | `KAFKA_BOOTSTRAP`, `ACCOUNT_EVENTS_TOPIC` | The broker, and the topic in which the sign-in service reports account changes |
 | `TRUSTED_PROXIES`, `BACKCHANNEL_ALLOW`, `METRICS_ALLOW` | Who may name the client's address, who may call the logout path, who may read metrics |
+| `SIGNIN_RATE` | Sign-ins started per client address, 30 a minute if unset. People behind one shared address share it |
 
 **Secrets** are files in `SECRETS_DIR`, readable by uid 10001 (`redis_users.acl` by uid 999):
 
@@ -383,7 +384,7 @@ The web apps are part of the gateway image, and their sign-in mode is fixed when
 | Event | Effect | What to do |
 |---|---|---|
 | Host 2 down | None for users | Repair it; start as above |
-| Host 1 down | No uploads; events, emails, PDFs and images wait | Repair it, or start the background processes on host 2 (`--profile workers`, `CLAMD_HOST=clamav`). When host 1 is back, stop them on host 2 again |
+| Host 1 down | No uploads; events, emails, PDFs and images wait | Repair it, or start the background processes on host 2 (`--profile workers`, `CLAMD_HOST=clamav`). When host 1 is back, stop them on host 2 again. Not tried yet: rehearse it before production |
 | Broker down | Events wait in the outboxes; nothing is lost | Start it again. If its disk is lost, events not yet consumed are lost: create the topics again |
 | Database down | The platform is down | The shared replica set's own procedure |
 | Sign-in service down | Signed-in work stops within 15 minutes; sessions survive | They continue by themselves when it is back |

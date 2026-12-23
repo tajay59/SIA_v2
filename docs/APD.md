@@ -58,7 +58,7 @@ The screens in this document are described for the platform's own sign-in (`own`
 | S-19, A-21, A-17: asking for or carrying out an erasure | Confirmed by typing the account's **email address**, not a password |
 | A-01, A-00 | The count and the rows of waiting accounts come from the sign-in service. A row leads to A-16 |
 | A-16 Pending accounts | Lists the sign-ups waiting at the sign-in service, `@cimh.edu.bb` addresses included. Decided **one at a time**, no bulk. Names are plain text: there is no account to open before the first sign-in. **Approve**: an organisation on record or a new name, and customer or staff (never administrator). **Deny**: a reason. If the decision could not be confirmed, reload the list before deciding again |
-| A-17 Accounts | Only people who have signed in at least once. Role, Suspend, Reactivate and "Reset two-step verification" are not here; a link opens the sign-in service's administration page. Export and Erase stay |
+| A-17 Accounts | Only people who have signed in at least once or were brought over by the migration. Role, Suspend, Reactivate and "Reset two-step verification" are not here; a link opens the sign-in service's administration page. Export and Erase stay |
 | A-18 Organisations | Read only, with the same link |
 | M-01 Login | One button that opens the phone's browser. After signing in, the phone returns to the app |
 

@@ -88,7 +88,8 @@ Priority: **Must** = launch blocker · **Should** = launch target · **Could** =
 | A5 | The sign-in service sends the approval emails |
 | A6 | One account and one page for SHOP, SIA and SIA Mobile. Lockout and the second factor are the sign-in service's; staff need a second factor too. A person signs in about once a week |
 | A9 | The session is deleted on the server; no token has to be revoked |
-| A10, A11 | Done at the sign-in service; access here ends at once |
+| A10 | Done at the sign-in service; access here ends at once |
+| A11 | Done at the sign-in service; the new role applies here within 15 minutes, or at the next sign-in |
 | A12 | Name, country, department and phone are changed at the sign-in service; addresses here |
 | M1 | Staff sign in through the phone's browser |
 

@@ -369,6 +369,7 @@ The web apps are part of the gateway image, and their sign-in mode is fixed when
 | `ACCOUNT_URL`, `ACCOUNT_ADMIN_URL` | Its profile page and administration page, for links in the apps |
 | `KAFKA_BOOTSTRAP`, `ACCOUNT_EVENTS_TOPIC` | The broker, and the topic in which the sign-in service reports account changes |
 | `TRUSTED_PROXIES`, `BACKCHANNEL_ALLOW`, `METRICS_ALLOW` | Who may name the client's address, who may call the logout path, who may read metrics |
+| `SIGNIN_RATE` | Sign-ins started per client address, 30 a minute if unset. People behind one shared address share it |
 
 **Secrets** are files in `SECRETS_DIR`, readable by uid 10001 (`redis_users.acl` by uid 999):
 
@@ -387,7 +388,7 @@ The web apps are part of the gateway image, and their sign-in mode is fixed when
 | Event | Effect | What to do |
 |---|---|---|
 | Host 2 down | None for users | Repair it; start as above |
-| Host 1 down | No uploads; events, emails, PDFs and images wait | Repair it, or start the background processes on host 2 (`--profile workers`, `CLAMD_HOST=clamav`). When host 1 is back, stop them on host 2 again |
+| Host 1 down | No uploads; events, emails, PDFs and images wait | Repair it, or start the background processes on host 2 (`--profile workers`, `CLAMD_HOST=clamav`). When host 1 is back, stop them on host 2 again. Not tried yet: rehearse it before production |
 | Broker down | Events wait in the outboxes; nothing is lost | Start it again. If its disk is lost, events not yet consumed are lost: create the topics again |
 | Database down | The platform is down | The shared replica set's own procedure |
 | Sign-in service down | Signed-in work stops within 15 minutes; sessions survive | They continue by themselves when it is back |

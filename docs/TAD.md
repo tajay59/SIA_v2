@@ -801,7 +801,7 @@ Sections 9.1 to 9.4 describe the stand-alone stack. Production moves to the set-
 ![Suite set-up](manual/images/33-suite-deployment.svg)
 
 - **Both hosts** run the gateway, the six API processes (identity, catalog, catalog-push, inventory, order, document) and a Redis of their own. The load balancer ends TLS and sends requests to either.
-- **Host 1 also** runs the background processes: outbox relays, consumers, timed jobs, media-worker, ClamAV. A second copy is not needed for normal work and can be started on host 2 when host 1 is lost.
+- **Host 1 also** runs the background processes: outbox relays, consumers, timed jobs, media-worker, ClamAV. A second copy is not needed for normal work. Starting them on host 2 when host 1 is lost is the plan, but has not been tried yet.
 - **Shared:** the suite's database, broker, mail service and sign-in service.
 - **Nothing on a host is worth a backup.** Data, files and sessions are in the shared database.
 - **Release:** pull the images, run the schema step once, then start host 1 and host 2. Requests are served by the other host meanwhile. A release that changes the schema in a way the running build does not accept needs a short stop, because processes check the schema when they start.

@@ -81,7 +81,7 @@ Use this section when production runs behind the suite's sign-in service on two 
 
 | # | Gap | What is needed |
 |---|---|---|
-| G7 | The import file and the map are our assumption | Try the sign-in service's importer with a synthetic file; adjust `tools/migrate/suite_accounts.py` if it differs |
+| G7 | The import file and the map are our assumption | Try the sign-in service's importer with a synthetic file; adjust `tools/migrate/suite_accounts.py` if it differs. Check in the same trial that the import can run without sending mail: the window and the rollback below rely on it |
 | G8 | `load_prod.sh` expects the stand-alone stack's own MongoDB container | A loader for the shared database: back up, import, count, on an account allowed to write `inventory` |
 | G9 | `dr1.py` was never run on `--mode suite` output | Run it on a dry run and extend the checks for ids and organisations |
 
