@@ -418,6 +418,7 @@ async def erasure_request(
 
 
 # ---------------------------------------------------------------- admin accounts
+# With AUTH_MODE=suite, sign-ups are decided through /admin/registrations (registrations.py).
 
 
 @router.get("/admin/accounts", tags=["admin-accounts"])
@@ -442,13 +443,13 @@ async def get_account(accountId: str, request: Request, me: Principal = Depends(
     return with_etag(await with_profile(request, await svc(request).get_account(accountId)))
 
 
-@router.post("/admin/accounts/bulk-decision", status_code=207, tags=["admin-accounts"])
+@router.post("/admin/accounts/bulk-decision", status_code=207, tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def bulk(body: BulkIn, request: Request, me: Principal = Depends(require_admin)) -> JSONResponse:
     results = await svc(request).bulk_decision(me, [d.model_dump() for d in body.decisions], cid(request))
     return JSONResponse({"results": results}, status_code=207)
 
 
-@router.post("/admin/accounts/{accountId}/approve", tags=["admin-accounts"])
+@router.post("/admin/accounts/{accountId}/approve", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def approve(
     accountId: str, body: ApproveIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
@@ -457,7 +458,7 @@ async def approve(
     )
 
 
-@router.post("/admin/accounts/{accountId}/deny", tags=["admin-accounts"])
+@router.post("/admin/accounts/{accountId}/deny", tags=["admin-accounts"], dependencies=OWN_ONLY)
 async def deny(
     accountId: str, body: ReasonIn, request: Request, version: IfMatch = None, me: Principal = Depends(require_admin)
 ) -> JSONResponse:
@@ -522,7 +523,7 @@ async def list_orgs(
     return {"items": items, "nextCursor": nxt}
 
 
-@router.post("/organisations", status_code=201, tags=["organisations"])
+@router.post("/organisations", status_code=201, tags=["organisations"], dependencies=OWN_ONLY)
 async def create_org(body: OrgIn, request: Request, me: Principal = Depends(require_admin)) -> JSONResponse:
     return with_etag(await svc(request).create_org(me, body.model_dump(exclude_none=True), cid(request)), 201)
 
@@ -540,7 +541,7 @@ async def patch_org(
     return with_etag(await svc(request).update_org(me, organisationId, if_match(version), fields, cid(request)))
 
 
-@router.post("/organisations/{organisationId}/merge", tags=["organisations"])
+@router.post("/organisations/{organisationId}/merge", tags=["organisations"], dependencies=OWN_ONLY)
 async def merge_org(
     organisationId: str, body: MergeIn, request: Request, me: Principal = Depends(require_admin)
 ) -> JSONResponse:

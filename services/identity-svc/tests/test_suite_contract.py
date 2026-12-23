@@ -69,10 +69,11 @@ def _suite_mode(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_contract_marks_each_mode() -> None:
-    assert len(OWN_ONLY) == 18
+    assert len(OWN_ONLY) == 23
     assert {f"GET {BASE}/auth/login", f"GET {BASE}/auth/callback"} <= SUITE_ONLY
     assert {f"POST {BASE}/auth/backchannel-logout", f"GET {BASE}/internal/session"} <= SUITE_ONLY
-    assert len(SUITE_ONLY) == 4
+    assert f"GET {BASE}/admin/registrations" in SUITE_ONLY
+    assert len(SUITE_ONLY) == 7
     # An operation of one mode says what the other mode answers.
     for path, item in SPEC["paths"].items():
         for method, op in item.items():

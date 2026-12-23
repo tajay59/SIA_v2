@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Search organisations as you type (GET /organisations?q=); emits the chosen organisation. */
-import { call, identity, type Organisation, useNotify } from '@cimh/web-app'
+import { call, identity, type Organisation, suiteMode, useNotify } from '@cimh/web-app'
 import { computed, ref, watch } from 'vue'
 
 const model = defineModel<Organisation | null>({ default: null })
@@ -21,7 +21,7 @@ async function run(q: string) {
   loading.value = true
   try {
     const res = await call(() => identity.GET('/organisations', { params: { query: { q: q || undefined, limit: 20 } } }))
-    items.value = res.items.filter((o) => o.id !== props.excludeId && !o.mergedInto)
+    items.value = res.items.filter((o) => o.id !== props.excludeId && !o.mergedInto && !(suiteMode() && o.active === false))
   } catch (e) {
     notify.report(e)
   } finally {

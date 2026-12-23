@@ -370,6 +370,21 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+  GET /api/identity/v1/admin/registrations:
+    roles:
+    - admin
+    ownership: admin
+    note: AUTH_MODE=suite only; admin
+  POST /api/identity/v1/admin/registrations/{registrationId}/approve:
+    roles:
+    - admin
+    ownership: admin
+    note: AUTH_MODE=suite only; admin; the approver is the token's sub, never the body's
+  POST /api/identity/v1/admin/registrations/{registrationId}/reject:
+    roles:
+    - admin
+    ownership: admin
+    note: AUTH_MODE=suite only; admin; reason required
   GET /api/identity/v1/audit:
     roles:
     - admin

@@ -259,6 +259,11 @@ OWN_ONLY = [
     ("GET", "/.well-known/jwks.json"),
     ("POST", "/me/email"),
     ("POST", "/me/password"),
+    ("POST", "/admin/accounts/bulk-decision"),
+    ("POST", "/admin/accounts/X/approve"),
+    ("POST", "/admin/accounts/X/deny"),
+    ("POST", "/organisations"),
+    ("POST", "/organisations/X/merge"),
     ("POST", "/admin/accounts/X/suspend"),
     ("POST", "/admin/accounts/X/reactivate"),
     ("POST", "/admin/accounts/X/mfa/reset"),
@@ -271,6 +276,9 @@ SUITE_ONLY = [
     ("GET", "/auth/callback?state=x&code=y"),
     ("POST", "/auth/backchannel-logout"),
     ("GET", "/internal/session"),
+    ("GET", "/admin/registrations"),
+    ("POST", "/admin/registrations/X/approve"),
+    ("POST", "/admin/registrations/X/reject"),
 ]
 
 

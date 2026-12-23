@@ -218,7 +218,8 @@ const history = computed(() => [...(account.value?.statusHistory ?? [])].reverse
         <p class="step"><v-icon :icon="step.icon" size="20" />{{ step.text }}</p>
         <p class="t-body step-sub">{{ step.sub }}</p>
         <div v-if="canAct" class="well-acts">
-          <template v-if="account.status === 'PENDING_APPROVAL'">
+          <v-btn v-if="account.status === 'PENDING_APPROVAL' && suite" class="m3" color="primary" variant="flat" :prepend-icon="mdiAccountCheckOutline" to="/admin/approvals">Pending accounts</v-btn>
+          <template v-else-if="account.status === 'PENDING_APPROVAL'">
             <v-btn class="m3" color="primary" variant="flat" :prepend-icon="mdiAccountCheckOutline" @click="decide('approve')">Approve</v-btn>
             <v-btn class="m3 m3-danger" variant="outlined" @click="decide('deny')">Deny</v-btn>
           </template>

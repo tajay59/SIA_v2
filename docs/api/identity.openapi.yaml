@@ -12,7 +12,8 @@ info:
     browser's cookie: the browser holds a random handle, never a token, and the gateway asks
     `GET /internal/session` for the access token on every API call. An operation marked `x-auth-mode: own` or
     `x-auth-mode: suite` is served in that mode only and answers 404 in the other. In suite mode the sign-in
-    service owns registration, codes, passwords, MFA, suspension and roles, so those operations are `own` only.
+    service owns registration, codes, passwords, MFA, suspension, roles and organisations, so those operations
+    are `own` only; sign-ups are decided through `/admin/registrations`.
 servers:
   - url: /api/identity/v1
 security:
@@ -589,6 +590,7 @@ paths:
   /admin/accounts/{accountId}/approve:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Approve a PENDING_APPROVAL account (admin)
       parameters:
@@ -607,11 +609,13 @@ paths:
       responses:
         '200': { description: ACTIVE, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
         '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /admin/accounts/{accountId}/deny:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Deny a PENDING_APPROVAL account (admin; reason required)
       parameters:
@@ -624,10 +628,12 @@ paths:
             schema: { $ref: '#/components/schemas/ReasonBody' }
       responses:
         '200': { description: REJECTED, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /admin/accounts/bulk-decision:
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Approve or deny several pending accounts (admin)
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
@@ -670,6 +676,102 @@ paths:
                         accountId: { type: string }
                         ok: { type: boolean }
                         error: { $ref: './common.yaml#/components/schemas/Problem' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+
+  /admin/registrations:
+    get:
+      x-auth-mode: suite
+      tags: [admin-accounts]
+      summary: List the sign-ups of SHOP and SIA that wait for a decision (admin)
+      description: |
+        The suite's sign-in service keeps the sign-ups; this is its list for the calling admin, oldest first. That
+        service caps it and has no cursor, so there is no paging: more show once these are decided. 403
+        `APPROVER_NOT_ALLOWED` when that service does not let the caller decide, 503 when it does not answer.
+      responses:
+        '200':
+          description: Sign-ups waiting
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Registration' } }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+
+  /admin/registrations/{registrationId}/approve:
+    parameters: [ { $ref: '#/components/parameters/RegistrationId' } ]
+    post:
+      x-auth-mode: suite
+      tags: [admin-accounts]
+      summary: Approve a sign-up (admin)
+      description: |
+        Give exactly one of `organisationId` and `newOrganisationName`. The caller is recorded as the approver
+        (from the token; the body cannot name one). The sign-in service activates the account and mails the person.
+
+        Errors: 403 `APPROVER_NOT_ALLOWED`; 404 `REGISTRATION_NOT_PENDING` (unknown, or decided already); 409
+        `DUPLICATE` (the sign-in service has an organisation with this name); 422 `VALIDATION_FAILED` (also an
+        organisation that is not on record here, inactive or merged); 503 `DECISION_UNCONFIRMED`: the sign-in
+        service gave no answer, so the decision **may or may not have been made**: read the list again first.
+      parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                organisationId: { type: string, minLength: 1, maxLength: 100, description: An active organisation on record }
+                newOrganisationName: { type: string, maxLength: 200, description: 'Name of an organisation to create in the sign-in service, and on record here' }
+                role: { type: string, enum: [user, staff], description: 'user = SHOP customer; staff = SIA staff. Administrators are made in the sign-in service only' }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, organisationId]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [ACTIVE] }
+                  organisationId: { type: [string, 'null'] }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
+
+  /admin/registrations/{registrationId}/reject:
+    parameters: [ { $ref: '#/components/parameters/RegistrationId' } ]
+    post:
+      x-auth-mode: suite
+      tags: [admin-accounts]
+      summary: Reject a sign-up (admin; reason required)
+      description: |
+        The sign-in service mails the person the reason. Errors as for approve (no 409).
+      parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [REJECTED] }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
 
   /admin/accounts/{accountId}/suspend:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
@@ -768,6 +870,7 @@ paths:
                     properties:
                       items: { type: array, items: { $ref: '#/components/schemas/Organisation' } }
     post:
+      x-auth-mode: own
       tags: [organisations]
       summary: Create an organisation (admin)
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
@@ -776,6 +879,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/OrganisationInput' } } }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Organisation' } } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /organisations/{organisationId}:
@@ -804,6 +908,7 @@ paths:
     parameters:
       - { name: organisationId, in: path, required: true, description: The duplicate to merge away, schema: { type: string } }
     post:
+      x-auth-mode: own
       tags: [organisations]
       summary: Merge a duplicate organisation into another (admin)
       description: Moves member accounts and future request visibility to the target; the source gets mergedInto and active=false.
@@ -815,6 +920,7 @@ paths:
             schema: { type: object, required: [targetId], properties: { targetId: { type: string } } }
       responses:
         '200': { description: Merged, content: { application/json: { schema: { $ref: '#/components/schemas/Organisation' } } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /audit:
@@ -997,6 +1103,12 @@ components:
       in: path
       required: true
       schema: { type: string }
+    RegistrationId:
+      name: registrationId
+      in: path
+      required: true
+      description: The account id the sign-in service gave the sign-up (a UUID)
+      schema: { type: string }
   schemas:
     OAuthError:
       type: object
@@ -1054,6 +1166,21 @@ components:
         organisationText: { type: [string, 'null'] }
         createdAt: { $ref: './common.yaml#/components/schemas/Timestamp' }
         erasureRequestedAt: { type: [string, 'null'], format: date-time, description: Set by POST /me/erasure-request }
+    Registration:
+      type: object
+      description: '`AUTH_MODE=suite`: a sign-up that waits in the sign-in service. Not an account here before the first sign-in'
+      required: [id, firstname, lastname, email]
+      properties:
+        id: { type: string }
+        firstname: { type: string }
+        lastname: { type: string }
+        email: { type: string, format: email }
+        organisationText: { type: [string, 'null'], description: As the person typed it }
+        country: { type: [string, 'null'] }
+        department: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        app: { type: [string, 'null'], enum: [stores, sia, null], description: Where the person signed up }
+        createdAt: { type: [string, 'null'], format: date-time }
     PersonalDataExport:
       type: object
       required: [generatedAt, subjectId, sections]

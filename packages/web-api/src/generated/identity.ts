@@ -1244,6 +1244,7 @@ export interface paths {
                     };
                 };
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1294,6 +1295,7 @@ export interface paths {
                         "application/json": components["schemas"]["Account"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1354,6 +1356,188 @@ export interface paths {
                         };
                     };
                 };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sign-ups of SHOP and SIA that wait for a decision (admin)
+         * @description The suite's sign-in service keeps the sign-ups; this is its list for the calling admin, oldest first. That
+         *     service caps it and has no cursor, so there is no paging: more show once these are decided. 403
+         *     `APPROVER_NOT_ALLOWED` when that service does not let the caller decide, 503 when it does not answer.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sign-ups waiting */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["Registration"][];
+                        };
+                    };
+                };
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registrations/{registrationId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                registrationId: components["parameters"]["RegistrationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a sign-up (admin)
+         * @description Give exactly one of `organisationId` and `newOrganisationName`. The caller is recorded as the approver
+         *     (from the token; the body cannot name one). The sign-in service activates the account and mails the person.
+         *
+         *     Errors: 403 `APPROVER_NOT_ALLOWED`; 404 `REGISTRATION_NOT_PENDING` (unknown, or decided already); 409
+         *     `DUPLICATE` (the sign-in service has an organisation with this name); 422 `VALIDATION_FAILED` (also an
+         *     organisation that is not on record here, inactive or merged); 503 `DECISION_UNCONFIRMED`: the sign-in
+         *     service gave no answer, so the decision **may or may not have been made**: read the list again first.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated POST/PUT/PATCH/DELETE (double-submit value from the `csrf_token` cookie). */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+                };
+                path: {
+                    /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                    registrationId: components["parameters"]["RegistrationId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description An active organisation on record */
+                        organisationId?: string;
+                        /** @description Name of an organisation to create in the sign-in service, and on record here */
+                        newOrganisationName?: string;
+                        /**
+                         * @description user = SHOP customer; staff = SIA staff. Administrators are made in the sign-in service only
+                         * @enum {string}
+                         */
+                        role: "user" | "staff";
+                    };
+                };
+            };
+            responses: {
+                /** @description Approved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "ACTIVE";
+                            organisationId: string | null;
+                        };
+                    };
+                };
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/registrations/{registrationId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                registrationId: components["parameters"]["RegistrationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a sign-up (admin; reason required)
+         * @description The sign-in service mails the person the reason. Errors as for approve (no 409).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated POST/PUT/PATCH/DELETE (double-submit value from the `csrf_token` cookie). */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+                };
+                path: {
+                    /** @description The account id the sign-in service gave the sign-up (a UUID) */
+                    registrationId: components["parameters"]["RegistrationId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReasonBody"];
+                };
+            };
+            responses: {
+                /** @description Rejected */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "REJECTED";
+                        };
+                    };
+                };
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["Unprocessable"];
             };
         };
         delete?: never;
@@ -1630,6 +1814,7 @@ export interface paths {
                         "application/json": components["schemas"]["Organisation"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -1758,6 +1943,7 @@ export interface paths {
                         "application/json": components["schemas"]["Organisation"];
                     };
                 };
+                404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
             };
         };
@@ -2218,6 +2404,26 @@ export interface components {
              */
             erasureRequestedAt?: string | null;
         };
+        /** @description `AUTH_MODE=suite`: a sign-up that waits in the sign-in service. Not an account here before the first sign-in */
+        Registration: {
+            id: string;
+            firstname: string;
+            lastname: string;
+            /** Format: email */
+            email: string;
+            /** @description As the person typed it */
+            organisationText?: string | null;
+            country?: string | null;
+            department?: string | null;
+            phone?: string | null;
+            /**
+             * @description Where the person signed up
+             * @enum {string|null}
+             */
+            app?: "stores" | "sia" | null;
+            /** Format: date-time */
+            createdAt?: string | null;
+        };
         PersonalDataExport: {
             /** Format: date-time */
             generatedAt: string;
@@ -2445,6 +2651,8 @@ export interface components {
     };
     parameters: {
         AccountId: string;
+        /** @description The account id the sign-in service gave the sign-up (a UUID) */
+        RegistrationId: string;
         /** @description Required for cookie-authenticated POST/PUT/PATCH/DELETE (double-submit value from the `csrf_token` cookie). */
         CsrfToken: string;
         /** @description The resource `version` the client last saw (as `"<int>"`). Mismatch returns 409. */

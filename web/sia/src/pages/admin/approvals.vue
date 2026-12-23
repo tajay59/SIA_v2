@@ -4,8 +4,10 @@
  * by side (organisation given, email domain, in bold in the address) with a match line: does the domain
  * belong to an organisation on record, and does the name given match one? Then the wait (amber "Overdue" after 48 h, when the reminder
  * email goes out) and Approve / Deny. Select rows for a bulk decision (up to 100) from the panel head.
+ * Suite mode: the sign-in service keeps the sign-ups. They are decided one at a time (no selection), and a name is
+ * plain text: there is no account here to open before the person's first sign-in.
  */
-import { type AccountSummary, call, identity, type Organisation, useCursorList } from '@cimh/web-app'
+import { type AccountSummary, call, identity, type Organisation, pendingSignUps, suiteMode, usableOrganisation, useCursorList } from '@cimh/web-app'
 import { formatAge, formatDate } from '@cimh/web-ui'
 import { mdiAccountCheckOutline, mdiAlertOutline, mdiCheckCircleOutline, mdiHelpCircleOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
@@ -15,8 +17,11 @@ import { pinLeaving } from '../../list-motion'
 
 definePage({ meta: { guard: 'admin', title: 'Pending accounts', ownHeading: true } })
 
+const suite = suiteMode()
 const list = useCursorList<AccountSummary>((cursor) =>
-  call(() => identity.GET('/admin/accounts', { params: { query: { status: 'PENDING_APPROVAL', cursor, limit: 50 } } })),
+  suite
+    ? pendingSignUps()
+    : call(() => identity.GET('/admin/accounts', { params: { query: { status: 'PENDING_APPROVAL', cursor, limit: 50 } } })),
 )
 onMounted(list.reload)
 
@@ -51,6 +56,9 @@ const DAY = 86_400_000
 const overdue = (a: AccountSummary) => !!a.createdAt && Date.now() - new Date(a.createdAt).getTime() > 2 * DAY
 const local = (e: string) => e.slice(0, e.lastIndexOf('@') + 1)
 const domain = (e: string) => e.slice(e.lastIndexOf('@') + 1)
+/* Suite mode: only a record an approval can use counts as a match (the first of a few; own mode: the first). */
+const found = (items: Organisation[]) => (suite ? usableOrganisation(items) : items[0]) ?? null
+const few = suite ? 5 : 1
 // ---- Does the request match an organisation on record? Looked up once per domain / per organisation text.
 const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'live.com', 'icloud.com', 'aol.com', 'proton.me', 'protonmail.com'])
 const byDomain = reactive(new Map<string, Organisation | null>())
@@ -59,15 +67,15 @@ function lookup(a: AccountSummary) {
   const d = domain(a.email).toLowerCase()
   if (!FREE_MAIL.has(d) && !byDomain.has(d)) {
     byDomain.set(d, null)
-    call(() => identity.GET('/organisations', { params: { query: { emailDomain: d, limit: 1 } } }))
-      .then((r) => byDomain.set(d, r.items[0] ?? null))
+    call(() => identity.GET('/organisations', { params: { query: { emailDomain: d, limit: few } } }))
+      .then((r) => byDomain.set(d, found(r.items)))
       .catch(() => byDomain.delete(d))
   }
   const t = a.organisationText?.trim().toLowerCase()
   if (t && !byName.has(t)) {
     byName.set(t, null)
-    call(() => identity.GET('/organisations', { params: { query: { q: t, limit: 1 } } }))
-      .then((r) => byName.set(t, r.items[0] ?? null))
+    call(() => identity.GET('/organisations', { params: { query: { q: t, limit: few } } }))
+      .then((r) => byName.set(t, found(r.items)))
       .catch(() => byName.delete(t))
   }
 }
@@ -102,7 +110,7 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <div class="approvals">
+  <div class="approvals" :class="{ oneby: suite }">
     <div class="top">
       <h1 class="t-h1">Pending accounts</h1>
       <p class="t-body muted intro">Check that the organisation they gave matches their email domain, then approve (linking an organisation) or deny with a reason.</p>
@@ -110,7 +118,7 @@ const summary = computed(() => {
 
     <section class="console-panels queue" aria-label="Accounts waiting for approval">
       <div ref="head" class="console-head">
-        <span v-if="list.items.value.length" class="ck all">
+        <span v-if="list.items.value.length && !suite" class="ck all">
           <v-checkbox-btn :model-value="allOn" :indeterminate="someOn" density="compact" aria-label="Select all" @update:model-value="toggleAll" />
         </span>
         <h2 class="console-title" aria-live="polite">{{ selected.length ? `${selected.length} selected` : summary }}</h2>
@@ -133,16 +141,17 @@ const summary = computed(() => {
 
       <TransitionGroup v-else tag="ul" name="rv" class="rows" @before-leave="pinLeaving">
         <li v-if="list.items.value.length" key="head" class="rv rv-h" aria-hidden="true">
-          <span />
+          <span v-if="!suite" />
           <span>Person</span>
           <span>Organisation given</span>
           <span>Waiting</span>
           <span />
         </li>
         <li v-for="(a, i) in list.items.value" :key="a.id" class="rv" :class="{ on: selected.includes(a.id) }" :style="{ '--i': Math.min(i, 12) }" :aria-label="`${a.firstname} ${a.lastname} ${a.email}`">
-          <span class="ck"><v-checkbox-btn v-model="selected" :value="a.id" density="compact" :aria-label="`Select ${a.firstname} ${a.lastname}`" /></span>
+          <span v-if="!suite" class="ck"><v-checkbox-btn v-model="selected" :value="a.id" density="compact" :aria-label="`Select ${a.firstname} ${a.lastname}`" /></span>
           <span class="who">
-            <router-link :to="`/admin/accounts/${a.id}`" class="name">{{ a.firstname }} {{ a.lastname }}</router-link>
+            <span v-if="suite" class="name plain">{{ a.firstname }} {{ a.lastname }}</span>
+            <router-link v-else :to="`/admin/accounts/${a.id}`" class="name">{{ a.firstname }} {{ a.lastname }}</router-link>
             <span class="mail" :title="a.email"><span class="lp">{{ local(a.email) }}</span><strong>{{ domain(a.email) }}</strong></span>
           </span>
           <span class="org">
@@ -238,6 +247,11 @@ const summary = computed(() => {
   border-bottom: 1px solid rgb(var(--v-theme-seam));
   transition: background-color 120ms ease;
 }
+/* Suite mode has no selection column. */
+.oneby .rv {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2.4fr) 150px 180px;
+  padding-left: var(--sp-4);
+}
 .rv:hover:not(.rv-h) {
   background: rgb(var(--v-theme-surface-variant));
 }
@@ -268,7 +282,7 @@ const summary = computed(() => {
   color: inherit;
   text-decoration: none;
 }
-.name:hover {
+.name:not(.plain):hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -367,7 +381,11 @@ const summary = computed(() => {
     grid-template-areas: 'c who wait' 'c org org' 'c acts acts';
     row-gap: 4px;
   }
-  .rv > :first-child {
+  .oneby .rv {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'who wait' 'org org' 'acts acts';
+  }
+  .rv > .ck {
     grid-area: c;
     align-self: start;
   }

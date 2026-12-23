@@ -41,7 +41,7 @@ def suite_settings(secrets: dict[str, str], **overrides: Any) -> Settings:
 
 class SuiteCtx:
     """One identity-svc process. Pass `db`, `provider`, `secrets` and `data_key_b64` of another to get a second
-    process on the same database (another host)."""
+    process on the same database (another host). `internal` answers the sign-in service's internal API."""
 
     def __init__(
         self,
@@ -49,6 +49,7 @@ class SuiteCtx:
         db: Any = None,
         provider: StandInProvider | None = None,
         secrets: dict[str, str] | None = None,
+        internal: Any = None,
         **settings: Any,
     ) -> None:
         self.secrets = secrets or {app: make_secret(app) for app in ORIGINS}
@@ -56,6 +57,8 @@ class SuiteCtx:
             [Client(AUDIENCES[a], self.secrets[a], AUDIENCES[a], ORIGINS[a] + CALLBACK) for a in ORIGINS]
         )
         self.db = db if db is not None else AsyncMongoMock()
+        if internal is not None:
+            settings = {**internal_api(self.provider, internal), **settings}
         self.settings = suite_settings(self.secrets, **settings)
         self.app = build_app(
             self.settings, db=self.db, provider_transport=self.provider.transport(), configure_logs=False
@@ -119,6 +122,18 @@ class SuiteCtx:
         """Make stored access tokens look as if they had `seconds_left` to live."""
         when = datetime.now(UTC) + timedelta(seconds=seconds_left)
         self.run(self.db["sessions"].update_many(query, {"$set": {"accessExp": when}}))
+
+
+def internal_api(provider: StandInProvider, internal: Any) -> dict[str, Any]:
+    """Attach a stand-in internal API to `provider`; the settings that let `SuiteCtx` call it."""
+    settings = {
+        "suite_api_urls": (ISSUER,),
+        "service_token_urls": (f"{ISSUER}/token",),
+        "service_client_secret": make_secret("svc"),
+    }
+    provider.internal = internal
+    provider.service_client = ("stores-identity", settings["service_client_secret"])
+    return settings
 
 
 @pytest.fixture

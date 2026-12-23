@@ -17,6 +17,7 @@ from cimh_common.schema_step import check_at_start
 from . import security as sec
 from .api import router
 from .config import Settings
+from .registrations import router as registrations_router
 from .service import IdentityService
 from .session_api import router as session_router
 from .sessions import Provider, SessionService, SuiteSessionRevoker
@@ -125,4 +126,5 @@ def build_app(
         session_service.on_event = app.state.metrics.security_event
     app.include_router(router, prefix=BASE)
     app.include_router(session_router, prefix=BASE)
+    app.include_router(registrations_router, prefix=BASE)
     return app
