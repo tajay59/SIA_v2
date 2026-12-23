@@ -2,6 +2,17 @@
 
 For: the person who keeps CIMH Stores running day to day. Commands run on `sia-host` in `/srv/sia/deploy` (the `deploy/` directory) unless noted. `C="docker compose -f compose.prod.yml"`.
 
+**In the suite set-up** (INFRASTRUCTURE §15, not deployed yet) `C="docker compose --env-file <settings> -f compose.suite.yml"`, add `--profile workers` on host 1. There is no replica set, Kafka cluster, certificate or backup job of our own to look after; those checks belong to the suite. What else differs:
+
+| Topic | In the suite set-up |
+|---|---|
+| Restart or update | One host at a time; the other serves meanwhile. Host 1 stops uploads, emails and PDFs while it is down |
+| A service does not start | Read its last log line: usually the schema step has not run for this build, or a setting is missing |
+| Unlock an account, lost second factor, roles, suspension | At the sign-in service's administration page, not in SIA |
+| "I am signed out" | Normal once a week. For many people at once: is the sign-in service up? |
+| Secrets: JWT signing key, service secrets | Belong to the sign-in service; replace our copy in `SECRETS_DIR` on both hosts and restart |
+| Secrets: `data_key` | SECURITY §7: empty the sessions first, then replace it on both hosts |
+
 ## Daily (5 minutes)
 
 | Check | How | Normal |

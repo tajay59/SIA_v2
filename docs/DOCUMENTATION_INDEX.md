@@ -15,7 +15,7 @@ Every document to be produced for the CIMH Stores Platform (SHOP · SIA · SIA M
 |---|---|---|---|---|---|
 | 1 | Product Requirements Document | PRD | Before | [PRD.md](PRD.md) | ✅ Draft |
 | 2 | Technical Requirements Document | TRD | Before | [TRD.md](TRD.md) | ✅ Draft |
-| 3 | Technical Architecture Document + ADRs | TAD | Before | [TAD.md](TAD.md), `adr/` | ✅ Draft; ADRs 0001–0015 written (2026-11-19) |
+| 3 | Technical Architecture Document + ADRs | TAD | Before | [TAD.md](TAD.md), `adr/` | ✅ Draft; ADRs 0001–0018 written |
 | 4 | Background (Backend) Schema Document | BSD | Before | [BSD.md](BSD.md) | ✅ Draft |
 | 5 | API Specification + Event Specification | API | Before | [api/README.md](api/README.md), `api/*.openapi.yaml`, `api/events.asyncapi.yaml` | ✅ Draft (validated) |
 | 6 | App Flow Document | APD | Before | [APD.md](APD.md) | ✅ Draft |
@@ -39,7 +39,7 @@ Every document to be produced for the CIMH Stores Platform (SHOP · SIA · SIA M
 | 23 | Backup and Disaster Recovery Plan | DRP | After | `runbooks/DISASTER_RECOVERY.md` | ✅ Drafted (P9) |
 | 24 | Monitoring and Alerting Guide | — | After | `runbooks/MONITORING.md` | ✅ Drafted (P9) |
 | 25 | Incident Response Plan + Post-mortem Template | IRP | After | `runbooks/INCIDENT_RESPONSE.md` | ✅ Drafted (P9) |
-| 25a | Cut-over Run Book | — | Before | `runbooks/CUTOVER.md` | ✅ Drafted (G1–G3 built; G4–G6 owner, before DR-2) |
+| 25a | Cut-over Run Book | — | Before | `runbooks/CUTOVER.md` | ✅ Drafted (G1–G3 built; G4–G6 owner, before DR-2; §5 for the suite's sign-in service, G7–G9 open) |
 | 26 | User Guides (SHOP, SIA, Mobile) | — | After | `guides/` | ⬜ Planned |
 | 27 | Admin Guide | — | After | `guides/ADMIN.md` | ⬜ Planned |
 | 28 | Training Material | — | After | `training/` | ⬜ Planned |
