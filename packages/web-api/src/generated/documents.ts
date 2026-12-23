@@ -553,7 +553,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Render a unit-label PDF (inventory-svc; service token) */
+        /** Render a unit-label PDF (inventory-svc; service token, scope `labels:write`) */
         post: {
             parameters: {
                 query?: never;

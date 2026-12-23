@@ -1182,7 +1182,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** May this user see this request's files? (document-svc; service token) */
+        /** May this user see this request's files? (document-svc; service token, scope `requests:read`) */
         get: {
             parameters: {
                 query: {
@@ -1233,7 +1233,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The request as staff see it (document-svc renders quote, agreement and invoice PDFs from it; service token) */
+        /** The request as staff see it (document-svc renders quote, agreement and invoice PDFs from it; service token, scope `requests:read`) */
         get: {
             parameters: {
                 query?: never;
@@ -1275,7 +1275,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The request as send-quote would leave it, nothing saved (document-svc draws the agreement preview; service token)
+         * The request as send-quote would leave it, nothing saved (document-svc draws the agreement preview; service token, scope `requests:read`)
          * @description Prices the saved draft exactly as `send-quote` does (next quote version, expiry now + 30 days, sources, shipping,
          *     admin fee, agreement total) and returns the staff view with `status` QUOTED, without writing anything or
          *     publishing an event. Same refusals as `send-quote`: 422 QUOTE_INCOMPLETE, SHIPPING_ESTIMATE_REQUIRED,
@@ -1326,7 +1326,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Attach file metadata to a request (document-svc; normally via document.events) */
+        /** Attach file metadata to a request (document-svc; normally via document.events; scope `requests:write`) */
         post: {
             parameters: {
                 query?: never;
@@ -1370,7 +1370,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Record a rendered invoice as the request's current one (document-svc)
+         * Record a rendered invoice as the request's current one (document-svc; scope `requests:write`)
          * @description `rev` null = a new invoice (409 INVOICE_EXISTS when one is current); otherwise the revision it replaces
          *     (409 VERSION_CONFLICT when stale; 409 INVOICE_LOCKED once the request is marked paid). 409
          *     INVOICE_NUMBER_TAKEN when another invoice of the kind uses the number (voided ones included). The total is
@@ -1448,7 +1448,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Void the current invoice (document-svc)
+         * Void the current invoice (document-svc; scope `requests:write`)
          * @description 409 VERSION_CONFLICT when stale; 403 once the request is marked paid unless `admin`.
          */
         post: {
@@ -1506,7 +1506,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Suggested next invoice number of a kind (document-svc)
+         * Suggested next invoice number of a kind (document-svc; scope `requests:read`)
          * @description The latest invoice number of the kind + 1 (last digits counted on; numbers already used skipped); null when there is none to count from.
          */
         get: {

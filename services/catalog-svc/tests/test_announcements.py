@@ -493,7 +493,7 @@ def test_look_and_effects(ctx: Ctx) -> None:
     assert (b["look"], b["effects"]) == ("STRONG", ["sweep", "ring"])  # stored in the listed order
     live = next(i for i in ctx.client.get(ctx.url("/announcements")).json()["items"] if i["id"] == b["id"])
     assert live["effects"] == ["sweep", "ring"]
-    for bad in ({"look": "LOUD"}, {"effects": ["blink"]}, {"effects": "sweep"}):
+    for bad in ({"look": "LOUD"}, {"effects": ["blink"]}, {"effects": "sweep"}, {"effects": ["ring", "ring"]}):
         assert ctx.client.post(ctx.url(URL), headers=ADMIN, json=body(**bad)).status_code == 422
     url = ctx.url(f"{URL}/{b['id']}")
     r = ctx.client.patch(url, headers={**ADMIN, "If-Match": "1"}, json={"effects": [], "look": "GRADIENT"})
