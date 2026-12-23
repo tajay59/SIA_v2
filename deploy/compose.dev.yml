@@ -219,6 +219,36 @@ services:
     depends_on: [catalog-svc]
     mem_limit: 32m
 
+  # The gateway (deploy/gateway), optional: `--profile gateway up -d --build gateway`. One port per app with the
+  # production routing in front of the same services, in `own` mode (no session check). The Vite servers and
+  # every other port stay as they are, so the smoke scripts and browser journeys do not use it.
+  #   SHOP http://localhost:8101   SIA http://localhost:8103   metrics http://localhost:9201/metrics/<service>
+  gateway:
+    profiles: [gateway]
+    build: { context: .., dockerfile: deploy/gateway/Dockerfile }
+    image: cimh/gateway:dev
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx, /etc/nginx/conf.d, /etc/nginx/gateway-lists]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      GATEWAY_AUTH_MODE: own
+      GATEWAY_FILE_STORE: local
+      GATEWAY_CSP_CONNECT: "ws://localhost:*"
+      # Dev only: the PC reaches the published port through Docker's own network.
+      GATEWAY_METRICS_ALLOW: "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16"
+    volumes:
+      - media:/srv/sia-data:ro
+    ports:
+      - "127.0.0.1:${GATEWAY_SHOP_PORT:-8101}:8101"
+      - "127.0.0.1:${GATEWAY_SIA_PORT:-8103}:8103"
+      - "127.0.0.1:${GATEWAY_METRICS_PORT:-9201}:9201"
+    depends_on:
+      identity-svc: { condition: service_healthy }
+      catalog-svc: { condition: service_healthy }
+    mem_limit: 64m
+    cpus: 0.5
+
   outbox-relay-catalog:
     profiles: [kafka]
     image: cimh/catalog-svc:dev

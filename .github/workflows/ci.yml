@@ -198,6 +198,9 @@ jobs:
     strategy:
       matrix:
         service: [hello-svc, identity-svc, catalog-svc, media-worker, inventory-svc, order-svc, document-svc, notification-svc]
+        # The gateway (nginx + the SHOP and SIA web builds) has its Dockerfile outside services/.
+        include:
+          - { service: gateway, dockerfile: deploy/gateway/Dockerfile }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -207,9 +210,13 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: services/${{ matrix.service }}/Dockerfile
+          file: ${{ matrix.dockerfile || format('services/{0}/Dockerfile', matrix.service) }}
           push: true
-          build-args: APP_VERSION=${{ github.sha }}
+          # SHOP_URL is read by the gateway image only (the SHOP address SIA links to; repository variable
+          # GATEWAY_SHOP_URL, empty = the web app's own default).
+          build-args: |
+            APP_VERSION=${{ github.sha }}
+            SHOP_URL=${{ vars.GATEWAY_SHOP_URL }}
           tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.service }}:${{ github.sha }}
           provenance: true
           sbom: true
@@ -245,6 +252,8 @@ jobs:
             -c 'echo x > /run/secrets/smtp_password && amtool check-config /c/alertmanager.rendered.yml'
       - name: Production edge (nginx templates render, nginx -t)
         run: bash deploy/nginx/test-config.sh
+      - name: Gateway (every mode renders, nginx -t, behaviour against stub upstreams)
+        run: bash deploy/gateway/test.sh
       - name: Prometheus config, alert rules and rule unit tests (promtool)
         run: |
           docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.1.0 check config --syntax-only /etc/prometheus/prometheus.yml
