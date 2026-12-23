@@ -10,14 +10,33 @@ Source: [TAD §2–5](../TAD.md).
 
 The platform has three clients (SHOP, SIA, SIA Mobile) and one backend. Its only external dependencies are the **CIMH mail server** (all email) and the **backup store at another CIMH site**. FedEx and DHL are **not integrated**; SHOP simply links to their public tracking pages.
 
+### Two set-ups
+
+The same code runs in two ways, chosen by settings ([TAD §3.1](../TAD.md)):
+
+- **Own set-up**: the platform brings everything itself, sign-in included. Development, CI and the staging demo run this way, and the rest of this chapter describes it.
+- **Suite set-up**: production, built but **not deployed yet**. CIMH runs several applications on shared infrastructure ("the suite"). The platform then uses the suite's sign-in service, database, broker and mail service, on two hosts behind a load balancer.
+
+| Concern | Own set-up | Suite set-up | Setting |
+|---|---|---|---|
+| Sign-in | identity-svc issues the tokens | The sign-in service does; identity-svc keeps the sessions ([Chapter 6.1](06-security.md#61-login-and-tokens)) | `AUTH_MODE`, `VITE_AUTH_MODE`, `siaAuthMode` |
+| Way in | nginx, ends TLS | A gateway per host behind the load balancer; checks the session of every API call | `GATEWAY_AUTH_MODE` |
+| Database schema | Each service builds its own at start | A separate schema step; services only check | `MONGO_SCHEMA` |
+| Idempotency keys, leader locks | Redis | MongoDB | `SHARED_STATE` |
+| Files | Volume | MongoDB GridFS | `FILE_STORE` |
+| Events | Three brokers of our own | One shared broker, one copy | `KAFKA_*` |
+| Email | notification-svc sends | notification-svc sends an event; the suite's mail service renders and sends | `NOTIFY_MODE` |
+
+![Suite set-up](images/33-suite-deployment.svg)
+
 ## 3.2 Design principles
 
 1. **Each service owns its data.** Only the owning service reads or writes a collection.
 2. **Events for facts, HTTP for questions.** Changes of state go to Kafka; direct HTTP calls are used only when an answer is needed immediately.
-3. **Services hold no state.** Sessions, limits and locks are in Redis; files are on a shared volume; any replica can serve any request.
+3. **Services hold no state.** Sessions, limits, locks and files live outside the services; any replica can serve any request.
 4. **Never trust the client.** The server checks login, role and ownership on every request.
 5. **Events can't be lost and can be applied twice safely.** The outbox saves the event with the change; consumers detect duplicates.
-6. **Keep it simple.** Nothing that Docker Compose on one host plus two Pis can't run.
+6. **Keep it simple.** Nothing that Docker Compose on a few small hosts can't run.
 
 ## 3.3 Containers
 

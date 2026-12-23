@@ -14,6 +14,8 @@ Source: [BSD](../BSD.md) (field-level definitions, the source of truth), [TAD §
 | Events in transit | Kafka | main host | No (MongoDB is the source of truth) |
 | Metrics | Prometheus | main host | No |
 
+**In the suite set-up** (production, not deployed yet) business data, files (GridFS), sessions, idempotency keys and leader locks are all in the suite's shared database, in our own `inventory` database. Each host has a Redis for caches and rate limits only.
+
 **File layout:**
 
 ```
@@ -40,6 +42,16 @@ Source: [BSD](../BSD.md) (field-level definitions, the source of truth), [TAD §
 | `history` | inventory | `svc_inventory` | find, insert | 860 | +5M/yr |
 | `orders` | order | `svc_order` | find, insert, update | 39 | +1.5M/yr |
 | `products` | — | — | **dropped** (empty legacy collection) | 0 | — |
+
+Some settings add collections ([BSD §3.1](../BSD.md) has the rights, §5.13–5.15 the fields):
+
+| Collection | Owner | Used when |
+|---|---|---|
+| `sessions`, `signin_states`, `mobile_codes` | identity | `AUTH_MODE=suite` |
+| `idempotency_inventory`, `idempotency_order`, `locks_<service>` | the service named | `SHARED_STATE=mongo` |
+| `files_meta`, bucket `files_protected` | document | `FILE_STORE=gridfs` |
+| buckets `files_incoming`, `files_public` | catalog and media-worker | `FILE_STORE=gridfs` |
+| `stores_schema` | the schema step (`svc_schema`) | `MONGO_SCHEMA=external` |
 
 Other database users:
 - `svc_backup`: read only.
@@ -95,6 +107,10 @@ Products, units, sites, locations and shelves keep their legacy barcode formats.
 `id` (unique) · `email` (unique, case-insensitive) · `passwordHash` (Argon2id; legacy hash upgraded at next login) · `firstname`, `lastname`, `phone` · `role` · **`status`** · `isCimh` · `organisationText` (typed) → **`organisationId`** (set at approval) · `department`, `country` · `addresses[]` (max 10) · `defaults{site, location, shelf}` (staff) · `verifiedAt`, `approvedBy/At`, `rejection` · `statusHistory[]` · `failedLogins` · `mfa` · `approvalReminderAt` · `erasureRequestedAt` (the person asked to be deleted) · `deletedAt` (purge or erasure in progress) · `outbox[]`.
 Removed: `cart` (moves to `orders`), `emailconfirmed`, `registered`, `timestamp`, `password`.
 Rule: an `ACTIVE` non-CIMH account must have an `organisationId`.
+**In suite mode** this is a directory: `id` is the account's id at the sign-in service, and name, email, role and organisation are rewritten at every sign-in. No password, second factor, country, department or phone is stored here. The same holds for the ids of `organisations`.
+
+### `sessions`, `signin_states`, `mobile_codes` (suite mode)
+`sessions`: one document per signed-in browser or phone, with the hash of its handle, the encrypted tokens, `sub`, `sid`, `app`, `kind`, `accessExp`, `expiresAt` (7 days less 5 min from the sign-in, **TTL index**). `signin_states`: a sign-in on its way (10 min). `mobile_codes`: the one-time code for SIA Mobile (60 s).
 
 ### `temp`
 Verification and reset codes: `kind`, `accountId`, **`codeHash`** (for checking), `codeEnc` (an AES-GCM sealed copy that notification-svc can claim **once** to send the email, then removed), `newEmail` (email changes only), `attempts` (max 5), `sentCount` (max 3 per hour), `expireAt` (+15 min, **TTL index**).
@@ -199,6 +215,8 @@ Every collection has a `$jsonSchema` validator, written per service in `<service
 | `temp` codes | 15 min (TTL index) |
 | Unverified accounts | 24 h → `EXPIRED` |
 | Rejected / expired accounts | 90 days, then deleted (audit entries have personal data removed) |
+| Sessions (suite mode) | 7 days less 5 min from the sign-in (TTL index) |
+| Accounts gone at the sign-in service (suite mode) | Suspended at once, deleted after 90 days |
 | Carts | Emptied after **180 days** of inactivity |
 | Requests, quotes, files | Indefinitely (financial records) |
 | Audit log, movement history | Indefinitely (archived yearly if very large) |
@@ -208,13 +226,13 @@ Every collection has a `$jsonSchema` validator, written per service in `<service
 
 **Right of access:** people download their own data from their profile (staff appear by role only); admins can export anyone's. Each export is audited.
 
-**Right to erasure:** the person asks from their profile (password required), and an admin erases the account with a reason. The name, contact details, addresses and sign-in are removed, sessions end, the person's audit entries lose name and IP, and `user.deleted` tells other services to replace the personal data on requests with `[deleted]` (open requests are cancelled). The financial fields and the audit trail are kept. The 90-day purge of rejected and expired accounts uses the same steps.
+**Right to erasure:** the person asks from their profile (password required; in suite mode the account's email is typed instead), and an admin erases the account with a reason. The name, contact details, addresses and sign-in are removed, sessions end, the person's audit entries lose name and IP, and `user.deleted` tells other services to replace the personal data on requests with `[deleted]` (open requests are cancelled). The financial fields and the audit trail are kept. The 90-day purge of rejected and expired accounts uses the same steps.
 
 ## 4.9 Migration from the legacy data
 
 | Legacy | v2 |
 |---|---|
-| `accounts.password` | Argon2id at next login |
+| `accounts.password` | Argon2id at next login. Behind the suite's sign-in service: not migrated, people set a new one, and all account ids change ([Chapter 13.4.1](13-data-migration.md)) |
 | 65 existing accounts (56 user, 6 staff, 3 admin) | `ACTIVE`; `emailconfirmed` → `verifiedAt`; customers linked to an organisation during review |
 | `accounts.cart[]` | `orders` document with `status: CART` (ids and quantities only) |
 | `product.sellable` `yes` / `no` / `probono` | `sellable` bool + **`probono` bool** (`probono` → sellable + Pro Bono; 3 products today) |

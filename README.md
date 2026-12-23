@@ -6,7 +6,7 @@ API contract, APD, Design Brief, Security, Migration, Infrastructure, Test Strat
 | Path | What |
 |---|---|
 | `services/*` | FastAPI services (one per bounded context). `hello-svc` is the P1 pipeline skeleton |
-| `packages/py-common` | Shared Python: EdDSA JWT + JWKS auth, role/ownership dependencies, RFC 9457 errors, outbox + relay, idempotent consumer with retry/DLQ, Redis lock, JSON logs, Prometheus metrics, `create_app()` |
+| `packages/py-common` | Shared Python: ES256 JWT + JWKS auth, role/ownership dependencies, RFC 9457 errors, outbox + relay, idempotent consumer with retry/DLQ, Redis lock, JSON logs, Prometheus metrics, `create_app()` |
 | `packages/event-schemas` | JSON Schema per Kafka event type, extracted from `docs/api/events.asyncapi.yaml` |
 | `packages/web-api` | Typed TS clients generated from `docs/api/*.openapi.yaml` (cookie + CSRF aware) |
 | `packages/web-ui` | Design tokens, Vuetify 4 theme, status chips, money/date formatters (Design Brief) |

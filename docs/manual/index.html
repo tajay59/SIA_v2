@@ -49,7 +49,7 @@ figcaption{color:#9198a1;font-size:13px;margin-top:6px}
   <div class="brand">CIMH Stores Platform v2</div>
   <div class="sub">System Manual · SHOP · SIA · SIA Mobile</div>
   <input id="filter" type="search" placeholder="Filter sections…" aria-label="Filter sections">
-  <ul id="toc"><li><a class="ch" href="#home">Overview</a><ul><li><a href="#contents">Contents</a></li><li><a href="#diagram-index">Diagram index</a></li><li><a href="#updating-this-manual">Updating this manual</a></li><li><a href="#editing-diagrams">Editing diagrams</a></li></ul></li><li><a class="ch" href="#01-introduction">1. Introduction</a><ul><li><a href="#11-what-the-platform-is">1.1 What the platform is</a></li><li><a href="#12-how-ordering-works-no-online-payment">1.2 How ordering works (no online payment)</a></li><li><a href="#13-goals">1.3 Goals</a></li><li><a href="#14-why-v2">1.4 Why v2</a></li><li><a href="#15-key-numbers-at-a-glance">1.5 Key numbers at a glance</a></li><li><a href="#16-source-documents">1.6 Source documents</a></li></ul></li><li><a class="ch" href="#02-users-roles-apps">2. Users, roles and apps</a><ul><li><a href="#21-roles">2.1 Roles</a></li><li><a href="#22-account-life-cycle">2.2 Account life cycle</a></li><li><a href="#23-shop-customer-store">2.3 SHOP (customer store)</a></li><li><a href="#24-sia-staff-web-app">2.4 SIA (staff web app)</a></li><li><a href="#25-sia-mobile-android">2.5 SIA Mobile (Android)</a></li></ul></li><li><a class="ch" href="#03-architecture">3. Architecture</a><ul><li><a href="#31-system-context">3.1 System context</a></li><li><a href="#32-design-principles">3.2 Design principles</a></li><li><a href="#33-containers">3.3 Containers</a></li><li><a href="#34-edge-routing">3.4 Edge routing</a></li><li><a href="#35-synchronous-http-calls-between-services">3.5 Synchronous HTTP calls between services</a></li><li><a href="#36-kafka-events">3.6 Kafka events</a></li><li><a href="#37-outbox-no-lost-events">3.7 Outbox: no lost events</a></li></ul></li><li><a class="ch" href="#04-data">4. Data</a><ul><li><a href="#41-where-data-lives">4.1 Where data lives</a></li><li><a href="#42-collection-ownership-and-access">4.2 Collection ownership and access</a></li><li><a href="#43-shared-types-and-ids">4.3 Shared types and ids</a></li><li><a href="#44-collections-at-a-glance">4.4 Collections at a glance</a></li><li><a href="#45-relationships">4.5 Relationships</a></li><li><a href="#46-consistency-rules">4.6 Consistency rules</a></li><li><a href="#47-validation">4.7 Validation</a></li><li><a href="#48-retention">4.8 Retention</a></li><li><a href="#49-migration-from-the-legacy-data">4.9 Migration from the legacy data</a></li></ul></li><li><a class="ch" href="#05-workflows">5. Workflows</a><ul><li><a href="#51-registration-and-approval">5.1 Registration and approval</a></li><li><a href="#52-submitting-a-request">5.2 Submitting a request</a></li><li><a href="#53-paid-request-quote-to-delivery">5.3 Paid request: quote to delivery</a></li><li><a href="#54-pro-bono-request">5.4 Pro Bono request</a></li><li><a href="#55-stock-reservation">5.5 Stock reservation</a></li><li><a href="#56-stow-and-pick">5.6 Stow and pick</a></li><li><a href="#57-protected-file-download">5.7 Protected file download</a></li><li><a href="#58-notifications-emails">5.8 Notifications (emails)</a></li></ul></li><li><a class="ch" href="#06-security">6. Security</a><ul><li><a href="#61-login-and-tokens">6.1 Login and tokens</a></li><li><a href="#62-authorisation">6.2 Authorisation</a></li><li><a href="#63-controls">6.3 Controls</a></li><li><a href="#64-immediate-actions-carried-over-from-the-old-system">6.4 Immediate actions carried over from the old system</a></li><li><a href="#65-assets">6.5 Assets</a></li><li><a href="#66-threat-actors">6.6 Threat actors</a></li><li><a href="#67-trust-boundaries-and-data-flows">6.7 Trust boundaries and data flows</a></li><li><a href="#68-threats-and-controls-stride">6.8 Threats and controls (STRIDE)</a></li><li><a href="#69-legacy-application-findings-flask-running-until-cut-over">6.9 Legacy application findings (Flask, running until cut-over)</a></li><li><a href="#610-secrets-management">6.10 Secrets management</a></li><li><a href="#611-roles-and-permissions">6.11 Roles and permissions</a></li><li><a href="#612-logging-monitoring-and-audit">6.12 Logging, monitoring and audit</a></li><li><a href="#613-privacy-barbados-data-protection-act-2019">6.13 Privacy (Barbados Data Protection Act 2019)</a></li><li><a href="#614-vulnerability-management-and-testing">6.14 Vulnerability management and testing</a></li><li><a href="#615-residual-risks-and-decisions">6.15 Residual risks and decisions</a></li><li><a href="#penetration-test-2026-11">Penetration test 2026-11</a></li></ul></li><li><a class="ch" href="#07-deployment-operations">7. Deployment and operations</a><ul><li><a href="#71-machines">7.1 Machines</a></li><li><a href="#72-memory-budget-main-host">7.2 Memory budget (main host)</a></li><li><a href="#73-networks-and-firewall">7.3 Networks and firewall</a></li><li><a href="#74-compose-projects">7.4 Compose projects</a></li><li><a href="#75-environments-and-cicd">7.5 Environments and CI/CD</a></li><li><a href="#76-monitoring-and-alerts">7.6 Monitoring and alerts</a></li><li><a href="#77-backups-and-recovery">7.7 Backups and recovery</a></li><li><a href="#78-transition-from-the-legacy-flask-app">7.8 Transition from the legacy Flask app</a></li><li><a href="#run-books-p9">Run books (P9)</a></li></ul></li><li><a class="ch" href="#08-technology-stack">8. Technology stack</a><ul><li><a href="#81-backend">8.1 Backend</a></li><li><a href="#82-web-frontends-shop-and-sia">8.2 Web frontends (SHOP and SIA)</a></li><li><a href="#83-mobile">8.3 Mobile</a></li><li><a href="#84-platform">8.4 Platform</a></li><li><a href="#85-deliberately-not-used">8.5 Deliberately not used</a></li></ul></li><li><a class="ch" href="#09-documentation-glossary">9. Documentation map and glossary</a><ul><li><a href="#91-how-the-documents-relate">9.1 How the documents relate</a></li><li><a href="#92-architecture-decisions-adrs">9.2 Architecture decisions (ADRs)</a></li><li><a href="#93-glossary">9.3 Glossary</a></li></ul></li><li><a class="ch" href="#10-api">10. API</a><ul><li><a href="#101-services-and-base-paths">10.1 Services and base paths</a></li><li><a href="#102-conventions-at-a-glance">10.2 Conventions at a glance</a></li><li><a href="#103-login-from-each-client">10.3 Login from each client</a></li><li><a href="#104-the-request-order-api-state-machine-as-endpoints">10.4 The request (order) API: state machine as endpoints</a></li><li><a href="#105-endpoint-summary">10.5 Endpoint summary</a></li><li><a href="#106-error-codes-clients-should-handle">10.6 Error codes clients should handle</a></li><li><a href="#107-decisions">10.7 Decisions</a></li></ul></li><li><a class="ch" href="#11-app-flows">11. App flows</a><ul><li><a href="#111-global-behaviour-all-apps">11.1 Global behaviour (all apps)</a></li><li><a href="#112-shop-screens">11.2 SHOP: screens</a></li><li><a href="#113-sia-screens-staff-and-admin">11.3 SIA: screens (staff and admin)</a></li><li><a href="#114-sia-mobile-screens-android-12">11.4 SIA Mobile: screens (Android 12+)</a></li><li><a href="#115-user-journeys">11.5 User journeys</a></li><li><a href="#116-email-screen-deep-links">11.6 Email → screen deep links</a></li><li><a href="#117-questions">11.7 Questions</a></li><li><a href="#119-implementation-status-2026-11-07">11.9 Implementation status (2026-11-07)</a></li></ul></li><li><a class="ch" href="#12-design-system">12. Design system</a><ul><li><a href="#121-overview">12.1 Overview</a></li><li><a href="#122-design-principles">12.2 Design principles</a></li><li><a href="#123-colour">12.3 Colour</a></li><li><a href="#124-typography">12.4 Typography</a></li><li><a href="#125-spacing-layout-and-density">12.5 Spacing, layout and density</a></li><li><a href="#126-shape-and-elevation">12.6 Shape and elevation</a></li><li><a href="#127-iconography-and-imagery">12.7 Iconography and imagery</a></li><li><a href="#128-components">12.8 Components</a></li><li><a href="#129-screen-look-key-screens">12.9 Screen look (key screens)</a></li><li><a href="#1210-motion">12.10 Motion</a></li><li><a href="#1211-accessibility">12.11 Accessibility</a></li><li><a href="#1212-voice-and-tone">12.12 Voice and tone</a></li><li><a href="#1213-email-design">12.13 Email design</a></li><li><a href="#1214-implementation">12.14 Implementation</a></li><li><a href="#1215-questions">12.15 Questions</a></li></ul></li><li><a class="ch" href="#13-data-migration">13. Data migration</a><ul><li><a href="#131-purpose">13.1 Purpose</a></li><li><a href="#132-source-and-target">13.2 Source and target</a></li><li><a href="#133-strategy">13.3 Strategy</a></li><li><a href="#134-tooling">13.4 Tooling</a></li><li><a href="#135-mapping-by-collection">13.5 Mapping by collection</a></li><li><a href="#136-verification-automated-every-run">13.6 Verification (automated, every run)</a></li><li><a href="#137-dry-runs">13.7 Dry runs</a></li><li><a href="#138-cut-over-runbook-production">13.8 Cut-over runbook (production)</a></li><li><a href="#139-communication">13.9 Communication</a></li><li><a href="#1310-rollback">13.10 Rollback</a></li><li><a href="#1311-risks">13.11 Risks</a></li><li><a href="#1312-questions">13.12 Questions</a></li></ul></li><li><a class="ch" href="#14-infrastructure">14. Infrastructure and environments</a><ul><li><a href="#141-purpose">14.1 Purpose</a></li><li><a href="#142-machines">14.2 Machines</a></li><li><a href="#143-network">14.3 Network</a></li><li><a href="#144-compose-layout">14.4 Compose layout</a></li><li><a href="#145-platform-configuration">14.5 Platform configuration</a></li><li><a href="#146-secrets-and-configuration">14.6 Secrets and configuration</a></li><li><a href="#147-backups-and-restore">14.7 Backups and restore</a></li><li><a href="#148-monitoring-endpoints">14.8 Monitoring endpoints</a></li><li><a href="#149-environments">14.9 Environments</a></li><li><a href="#1410-provisioning-checklist-first-build">14.10 Provisioning checklist (first build)</a></li><li><a href="#1411-scaling-capacity-and-maintenance">14.11 Scaling, capacity and maintenance</a></li><li><a href="#1412-disaster-recovery">14.12 Disaster recovery</a></li><li><a href="#1412a-decisions">14.12a Decisions</a></li><li><a href="#1413-open-questions">14.13 Open questions</a></li><li><a href="#1414-implementation-status-p1-code-2026-11-07">14.14 Implementation status (P1 code, 2026-11-07)</a></li></ul></li><li><a class="ch" href="#15-testing">15. Testing</a><ul><li><a href="#151-purpose">15.1 Purpose</a></li><li><a href="#152-quality-goals-what-the-tests-must-prove">15.2 Quality goals (what the tests must prove)</a></li><li><a href="#153-test-levels-pyramid">15.3 Test levels (pyramid)</a></li><li><a href="#154-what-gets-tested-where-critical-areas">15.4 What gets tested where (critical areas)</a></li><li><a href="#155-authorisation-test-generation">15.5 Authorisation test generation</a></li><li><a href="#156-performance-tests-k6">15.6 Performance tests (k6)</a></li><li><a href="#157-resilience-tests">15.7 Resilience tests</a></li><li><a href="#158-test-environments-and-data">15.8 Test environments and data</a></li><li><a href="#159-ci-gates">15.9 CI gates</a></li><li><a href="#1510-defect-severity">15.10 Defect severity</a></li><li><a href="#1511-entry-and-exit-criteria">15.11 Entry and exit criteria</a></li><li><a href="#1512-traceability">15.12 Traceability</a></li><li><a href="#1513-roles">15.13 Roles</a></li><li><a href="#1514-questions">15.14 Questions</a></li></ul></li><li><a class="ch" href="#16-implementation-plan">16. Implementation plan</a><ul><li><a href="#161-purpose">16.1 Purpose</a></li><li><a href="#162-assumptions">16.2 Assumptions</a></li><li><a href="#163-phases-at-a-glance">16.3 Phases at a glance</a></li><li><a href="#164-phases-in-detail">16.4 Phases in detail</a></li><li><a href="#165-milestones">16.5 Milestones</a></li><li><a href="#166-remaining-documentation-schedule">16.6 Remaining documentation schedule</a></li><li><a href="#167-roles">16.7 Roles</a></li><li><a href="#168-schedule-risks">16.8 Schedule risks</a></li><li><a href="#169-scope-control">16.9 Scope control</a></li><li><a href="#1610-questions">16.10 Questions</a></li></ul></li></ul>
+  <ul id="toc"><li><a class="ch" href="#home">Overview</a><ul><li><a href="#contents">Contents</a></li><li><a href="#diagram-index">Diagram index</a></li><li><a href="#updating-this-manual">Updating this manual</a></li><li><a href="#editing-diagrams">Editing diagrams</a></li></ul></li><li><a class="ch" href="#01-introduction">1. Introduction</a><ul><li><a href="#11-what-the-platform-is">1.1 What the platform is</a></li><li><a href="#12-how-ordering-works-no-online-payment">1.2 How ordering works (no online payment)</a></li><li><a href="#13-goals">1.3 Goals</a></li><li><a href="#14-why-v2">1.4 Why v2</a></li><li><a href="#15-key-numbers-at-a-glance">1.5 Key numbers at a glance</a></li><li><a href="#16-source-documents">1.6 Source documents</a></li></ul></li><li><a class="ch" href="#02-users-roles-apps">2. Users, roles and apps</a><ul><li><a href="#21-roles">2.1 Roles</a></li><li><a href="#22-account-life-cycle">2.2 Account life cycle</a></li><li><a href="#23-shop-customer-store">2.3 SHOP (customer store)</a></li><li><a href="#24-sia-staff-web-app">2.4 SIA (staff web app)</a></li><li><a href="#25-sia-mobile-android">2.5 SIA Mobile (Android)</a></li></ul></li><li><a class="ch" href="#03-architecture">3. Architecture</a><ul><li><a href="#31-system-context">3.1 System context</a></li><li><a href="#32-design-principles">3.2 Design principles</a></li><li><a href="#33-containers">3.3 Containers</a></li><li><a href="#34-edge-routing">3.4 Edge routing</a></li><li><a href="#35-synchronous-http-calls-between-services">3.5 Synchronous HTTP calls between services</a></li><li><a href="#36-kafka-events">3.6 Kafka events</a></li><li><a href="#37-outbox-no-lost-events">3.7 Outbox: no lost events</a></li></ul></li><li><a class="ch" href="#04-data">4. Data</a><ul><li><a href="#41-where-data-lives">4.1 Where data lives</a></li><li><a href="#42-collection-ownership-and-access">4.2 Collection ownership and access</a></li><li><a href="#43-shared-types-and-ids">4.3 Shared types and ids</a></li><li><a href="#44-collections-at-a-glance">4.4 Collections at a glance</a></li><li><a href="#45-relationships">4.5 Relationships</a></li><li><a href="#46-consistency-rules">4.6 Consistency rules</a></li><li><a href="#47-validation">4.7 Validation</a></li><li><a href="#48-retention">4.8 Retention</a></li><li><a href="#49-migration-from-the-legacy-data">4.9 Migration from the legacy data</a></li></ul></li><li><a class="ch" href="#05-workflows">5. Workflows</a><ul><li><a href="#51-registration-and-approval">5.1 Registration and approval</a></li><li><a href="#52-submitting-a-request">5.2 Submitting a request</a></li><li><a href="#53-paid-request-quote-to-delivery">5.3 Paid request: quote to delivery</a></li><li><a href="#54-pro-bono-request">5.4 Pro Bono request</a></li><li><a href="#55-stock-reservation">5.5 Stock reservation</a></li><li><a href="#56-stow-and-pick">5.6 Stow and pick</a></li><li><a href="#57-protected-file-download">5.7 Protected file download</a></li><li><a href="#58-notifications-emails">5.8 Notifications (emails)</a></li></ul></li><li><a class="ch" href="#06-security">6. Security</a><ul><li><a href="#61-login-and-tokens">6.1 Login and tokens</a></li><li><a href="#62-authorisation">6.2 Authorisation</a></li><li><a href="#63-controls">6.3 Controls</a></li><li><a href="#64-immediate-actions-carried-over-from-the-old-system">6.4 Immediate actions carried over from the old system</a></li><li><a href="#65-assets">6.5 Assets</a></li><li><a href="#66-threat-actors">6.6 Threat actors</a></li><li><a href="#67-trust-boundaries-and-data-flows">6.7 Trust boundaries and data flows</a></li><li><a href="#68-threats-and-controls-stride">6.8 Threats and controls (STRIDE)</a></li><li><a href="#69-legacy-application-findings-flask-running-until-cut-over">6.9 Legacy application findings (Flask, running until cut-over)</a></li><li><a href="#610-secrets-management">6.10 Secrets management</a></li><li><a href="#611-roles-and-permissions">6.11 Roles and permissions</a></li><li><a href="#612-logging-monitoring-and-audit">6.12 Logging, monitoring and audit</a></li><li><a href="#613-privacy-barbados-data-protection-act-2019">6.13 Privacy (Barbados Data Protection Act 2019)</a></li><li><a href="#614-vulnerability-management-and-testing">6.14 Vulnerability management and testing</a></li><li><a href="#615-residual-risks-and-decisions">6.15 Residual risks and decisions</a></li><li><a href="#penetration-test-2026-11">Penetration test 2026-11</a></li></ul></li><li><a class="ch" href="#07-deployment-operations">7. Deployment and operations</a><ul><li><a href="#71-machines">7.1 Machines</a></li><li><a href="#72-memory-budget-main-host">7.2 Memory budget (main host)</a></li><li><a href="#73-networks-and-firewall">7.3 Networks and firewall</a></li><li><a href="#74-compose-projects">7.4 Compose projects</a></li><li><a href="#75-environments-and-cicd">7.5 Environments and CI/CD</a></li><li><a href="#76-monitoring-and-alerts">7.6 Monitoring and alerts</a></li><li><a href="#77-backups-and-recovery">7.7 Backups and recovery</a></li><li><a href="#78-transition-from-the-legacy-flask-app">7.8 Transition from the legacy Flask app</a></li><li><a href="#run-books-p9">Run books (P9)</a></li></ul></li><li><a class="ch" href="#08-technology-stack">8. Technology stack</a><ul><li><a href="#81-backend">8.1 Backend</a></li><li><a href="#82-web-frontends-shop-and-sia">8.2 Web frontends (SHOP and SIA)</a></li><li><a href="#83-mobile">8.3 Mobile</a></li><li><a href="#84-platform">8.4 Platform</a></li><li><a href="#85-deliberately-not-used">8.5 Deliberately not used</a></li></ul></li><li><a class="ch" href="#09-documentation-glossary">9. Documentation map and glossary</a><ul><li><a href="#91-how-the-documents-relate">9.1 How the documents relate</a></li><li><a href="#92-architecture-decisions-adrs">9.2 Architecture decisions (ADRs)</a></li><li><a href="#93-glossary">9.3 Glossary</a></li></ul></li><li><a class="ch" href="#10-api">10. API</a><ul><li><a href="#101-services-and-base-paths">10.1 Services and base paths</a></li><li><a href="#102-conventions-at-a-glance">10.2 Conventions at a glance</a></li><li><a href="#103-login-from-each-client">10.3 Login from each client</a></li><li><a href="#104-the-request-order-api-state-machine-as-endpoints">10.4 The request (order) API: state machine as endpoints</a></li><li><a href="#105-endpoint-summary">10.5 Endpoint summary</a></li><li><a href="#106-error-codes-clients-should-handle">10.6 Error codes clients should handle</a></li><li><a href="#107-decisions">10.7 Decisions</a></li></ul></li><li><a class="ch" href="#11-app-flows">11. App flows</a><ul><li><a href="#111-global-behaviour-all-apps">11.1 Global behaviour (all apps)</a></li><li><a href="#112-shop-screens">11.2 SHOP: screens</a></li><li><a href="#113-sia-screens-staff-and-admin">11.3 SIA: screens (staff and admin)</a></li><li><a href="#114-sia-mobile-screens-android-12">11.4 SIA Mobile: screens (Android 12+)</a></li><li><a href="#115-user-journeys">11.5 User journeys</a></li><li><a href="#116-email-screen-deep-links">11.6 Email → screen deep links</a></li><li><a href="#117-questions">11.7 Questions</a></li><li><a href="#119-implementation-status-2026-11-07">11.9 Implementation status (2026-11-07)</a></li></ul></li><li><a class="ch" href="#12-design-system">12. Design system</a><ul><li><a href="#121-overview">12.1 Overview</a></li><li><a href="#122-design-principles">12.2 Design principles</a></li><li><a href="#123-colour">12.3 Colour</a></li><li><a href="#124-typography">12.4 Typography</a></li><li><a href="#125-spacing-layout-and-density">12.5 Spacing, layout and density</a></li><li><a href="#126-shape-and-elevation">12.6 Shape and elevation</a></li><li><a href="#127-iconography-and-imagery">12.7 Iconography and imagery</a></li><li><a href="#128-components">12.8 Components</a></li><li><a href="#129-screen-look-key-screens">12.9 Screen look (key screens)</a></li><li><a href="#1210-motion">12.10 Motion</a></li><li><a href="#1211-accessibility">12.11 Accessibility</a></li><li><a href="#1212-voice-and-tone">12.12 Voice and tone</a></li><li><a href="#1213-email-design">12.13 Email design</a></li><li><a href="#1214-implementation">12.14 Implementation</a></li><li><a href="#1215-questions">12.15 Questions</a></li></ul></li><li><a class="ch" href="#13-data-migration">13. Data migration</a><ul><li><a href="#131-purpose">13.1 Purpose</a></li><li><a href="#132-source-and-target">13.2 Source and target</a></li><li><a href="#133-strategy">13.3 Strategy</a></li><li><a href="#134-tooling">13.4 Tooling</a></li><li><a href="#135-mapping-by-collection">13.5 Mapping by collection</a></li><li><a href="#136-verification-automated-every-run">13.6 Verification (automated, every run)</a></li><li><a href="#137-dry-runs">13.7 Dry runs</a></li><li><a href="#138-cut-over-runbook-production">13.8 Cut-over runbook (production)</a></li><li><a href="#139-communication">13.9 Communication</a></li><li><a href="#1310-rollback">13.10 Rollback</a></li><li><a href="#1311-risks">13.11 Risks</a></li><li><a href="#1312-questions">13.12 Questions</a></li></ul></li><li><a class="ch" href="#14-infrastructure">14. Infrastructure and environments</a><ul><li><a href="#141-purpose">14.1 Purpose</a></li><li><a href="#142-machines">14.2 Machines</a></li><li><a href="#143-network">14.3 Network</a></li><li><a href="#144-compose-layout">14.4 Compose layout</a></li><li><a href="#145-platform-configuration">14.5 Platform configuration</a></li><li><a href="#146-secrets-and-configuration">14.6 Secrets and configuration</a></li><li><a href="#147-backups-and-restore">14.7 Backups and restore</a></li><li><a href="#148-monitoring-endpoints">14.8 Monitoring endpoints</a></li><li><a href="#149-environments">14.9 Environments</a></li><li><a href="#1410-provisioning-checklist-first-build">14.10 Provisioning checklist (first build)</a></li><li><a href="#1411-scaling-capacity-and-maintenance">14.11 Scaling, capacity and maintenance</a></li><li><a href="#1412-disaster-recovery">14.12 Disaster recovery</a></li><li><a href="#1412a-decisions">14.12a Decisions</a></li><li><a href="#1413-open-questions">14.13 Open questions</a></li><li><a href="#1414-implementation-status-p1-code-2026-11-07">14.14 Implementation status (P1 code, 2026-11-07)</a></li><li><a href="#1415-suite-set-up-two-hosts-and-shared-services">14.15. Suite set-up: two hosts and shared services</a></li></ul></li><li><a class="ch" href="#15-testing">15. Testing</a><ul><li><a href="#151-purpose">15.1 Purpose</a></li><li><a href="#152-quality-goals-what-the-tests-must-prove">15.2 Quality goals (what the tests must prove)</a></li><li><a href="#153-test-levels-pyramid">15.3 Test levels (pyramid)</a></li><li><a href="#154-what-gets-tested-where-critical-areas">15.4 What gets tested where (critical areas)</a></li><li><a href="#155-authorisation-test-generation">15.5 Authorisation test generation</a></li><li><a href="#156-performance-tests-k6">15.6 Performance tests (k6)</a></li><li><a href="#157-resilience-tests">15.7 Resilience tests</a></li><li><a href="#158-test-environments-and-data">15.8 Test environments and data</a></li><li><a href="#159-ci-gates">15.9 CI gates</a></li><li><a href="#1510-defect-severity">15.10 Defect severity</a></li><li><a href="#1511-entry-and-exit-criteria">15.11 Entry and exit criteria</a></li><li><a href="#1512-traceability">15.12 Traceability</a></li><li><a href="#1513-roles">15.13 Roles</a></li><li><a href="#1514-questions">15.14 Questions</a></li></ul></li><li><a class="ch" href="#16-implementation-plan">16. Implementation plan</a><ul><li><a href="#161-purpose">16.1 Purpose</a></li><li><a href="#162-assumptions">16.2 Assumptions</a></li><li><a href="#163-phases-at-a-glance">16.3 Phases at a glance</a></li><li><a href="#164-phases-in-detail">16.4 Phases in detail</a></li><li><a href="#165-milestones">16.5 Milestones</a></li><li><a href="#166-remaining-documentation-schedule">16.6 Remaining documentation schedule</a></li><li><a href="#167-roles">16.7 Roles</a></li><li><a href="#168-schedule-risks">16.8 Schedule risks</a></li><li><a href="#169-scope-control">16.9 Scope control</a></li><li><a href="#1610-questions">16.10 Questions</a></li></ul></li></ul>
   <button class="theme" id="theme">Toggle light / dark</button>
 </nav>
 <main><section class="chapter" id="home"><h1 id="cimh-stores-platform-v2-system-manual">CIMH Stores Platform v2: System Manual</h1>
@@ -93,7 +93,7 @@ figcaption{color:#9198a1;font-size:13px;margin-top:6px}
 <tr>
 <td>6</td>
 <td><a href="#06-security">Security</a></td>
-<td>Login and tokens, authorisation, controls, <strong>threat model</strong> (assets, actors, trust boundaries, STRIDE threats T-01–T-41, secrets, privacy, testing, residual risks)</td>
+<td>Login and tokens, authorisation, controls, <strong>threat model</strong> (assets, actors, trust boundaries, STRIDE threats T-01–T-45, secrets, privacy, testing, residual risks)</td>
 </tr>
 <tr>
 <td>7</td>
@@ -245,7 +245,7 @@ figcaption{color:#9198a1;font-size:13px;margin-top:6px}
 </tr>
 <tr>
 <td>18</td>
-<td>Login, refresh and revocation</td>
+<td>Own mode: login, refresh and revocation</td>
 <td>Ch. 6</td>
 </tr>
 <tr>
@@ -312,6 +312,16 @@ figcaption{color:#9198a1;font-size:13px;margin-top:6px}
 <td>31</td>
 <td>Implementation timeline (Gantt)</td>
 <td>Ch. 16</td>
+</tr>
+<tr>
+<td>32</td>
+<td>Suite mode: sign-in and session check</td>
+<td>Ch. 6</td>
+</tr>
+<tr>
+<td>33</td>
+<td>Suite set-up: two hosts and the shared services</td>
+<td>Ch. 3, 7, 14</td>
 </tr>
 </tbody>
 </table>
@@ -631,6 +641,11 @@ Get-ChildItem *.drawio | ForEach-Object {
 </tbody>
 </table>
 <p>When approving, the admin links the account to an <strong>organisation</strong> (picking an existing one or creating a new one), because users type their organisation's name in free text. Rejected and expired accounts are deleted after 90 days.</p>
+<p><strong>With the suite's sign-in service</strong> (production, built but not deployed yet) the account itself lives there:
+- People sign up, set their password and use their second factor on the CIMH sign-in page, with one account for every CIMH application.
+- <strong>Every</strong> sign-up waits for a Stores admin, <code>@cimh.edu.bb</code> addresses included. The admin decides in SIA, one at a time, and gives an organisation and the role customer or staff.
+- Here an account is only <code>ACTIVE</code> or <code>SUSPENDED</code>. Roles, suspension and organisations are managed at the sign-in service.
+- Someone who works in SIA and also orders in SHOP needs a role for each.</p>
 <h2 id="23-shop-customer-store">2.3 SHOP (customer store)</h2>
 <figure><a href="images/19-shop-sitemap.svg" target="_blank" title="Open full size"><img alt="SHOP navigation map" src="images/19-shop-sitemap.svg" loading="lazy"></a><figcaption>SHOP navigation map</figcaption></figure>
 <table>
@@ -663,7 +678,7 @@ Get-ChildItem *.drawio | ForEach-Object {
 </tr>
 <tr>
 <td>Account</td>
-<td>Sign up → verify → awaiting approval → login; password reset; profile, saved addresses</td>
+<td>Sign up → verify → awaiting approval → login; password reset; profile, saved addresses (with the suite's sign-in service: one Sign in button, see <a href="#111-global-behaviour-all-apps">Chapter 11.1</a>)</td>
 </tr>
 </tbody>
 </table>
@@ -711,7 +726,7 @@ Get-ChildItem *.drawio | ForEach-Object {
 <tbody>
 <tr>
 <td>Login</td>
-<td>Staff only; tokens kept in Android Keystore-encrypted storage</td>
+<td>Staff only; tokens kept in Android Keystore-encrypted storage. With the suite's sign-in service: through the phone's browser, once a week</td>
 </tr>
 <tr>
 <td>Lookup</td>
@@ -741,14 +756,75 @@ Get-ChildItem *.drawio | ForEach-Object {
 <h2 id="31-system-context">3.1 System context</h2>
 <figure><a href="images/01-system-context.svg" target="_blank" title="Open full size"><img alt="System context" src="images/01-system-context.svg" loading="lazy"></a><figcaption>System context</figcaption></figure>
 <p>The platform has three clients (SHOP, SIA, SIA Mobile) and one backend. Its only external dependencies are the <strong>CIMH mail server</strong> (all email) and the <strong>backup store at another CIMH site</strong>. FedEx and DHL are <strong>not integrated</strong>; SHOP simply links to their public tracking pages.</p>
+<h3 id="two-set-ups">Two set-ups</h3>
+<p>The same code runs in two ways, chosen by settings (<a href="../TAD.md">TAD §3.1</a>):</p>
+<ul>
+<li><strong>Own set-up</strong>: the platform brings everything itself, sign-in included. Development, CI and the staging demo run this way, and the rest of this chapter describes it.</li>
+<li><strong>Suite set-up</strong>: production, built but <strong>not deployed yet</strong>. CIMH runs several applications on shared infrastructure ("the suite"). The platform then uses the suite's sign-in service, database, broker and mail service, on two hosts behind a load balancer.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>Own set-up</th>
+<th>Suite set-up</th>
+<th>Setting</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sign-in</td>
+<td>identity-svc issues the tokens</td>
+<td>The sign-in service does; identity-svc keeps the sessions (<a href="#61-login-and-tokens">Chapter 6.1</a>)</td>
+<td><code>AUTH_MODE</code>, <code>VITE_AUTH_MODE</code>, <code>siaAuthMode</code></td>
+</tr>
+<tr>
+<td>Way in</td>
+<td>nginx, ends TLS</td>
+<td>A gateway per host behind the load balancer; checks the session of every API call</td>
+<td><code>GATEWAY_AUTH_MODE</code></td>
+</tr>
+<tr>
+<td>Database schema</td>
+<td>Each service builds its own at start</td>
+<td>A separate schema step; services only check</td>
+<td><code>MONGO_SCHEMA</code></td>
+</tr>
+<tr>
+<td>Idempotency keys, leader locks</td>
+<td>Redis</td>
+<td>MongoDB</td>
+<td><code>SHARED_STATE</code></td>
+</tr>
+<tr>
+<td>Files</td>
+<td>Volume</td>
+<td>MongoDB GridFS</td>
+<td><code>FILE_STORE</code></td>
+</tr>
+<tr>
+<td>Events</td>
+<td>Three brokers of our own</td>
+<td>One shared broker, one copy</td>
+<td><code>KAFKA_*</code></td>
+</tr>
+<tr>
+<td>Email</td>
+<td>notification-svc sends</td>
+<td>notification-svc sends an event; the suite's mail service renders and sends</td>
+<td><code>NOTIFY_MODE</code></td>
+</tr>
+</tbody>
+</table>
+<figure><a href="images/33-suite-deployment.svg" target="_blank" title="Open full size"><img alt="Suite set-up" src="images/33-suite-deployment.svg" loading="lazy"></a><figcaption>Suite set-up</figcaption></figure>
 <h2 id="32-design-principles">3.2 Design principles</h2>
 <ol>
 <li><strong>Each service owns its data.</strong> Only the owning service reads or writes a collection.</li>
 <li><strong>Events for facts, HTTP for questions.</strong> Changes of state go to Kafka; direct HTTP calls are used only when an answer is needed immediately.</li>
-<li><strong>Services hold no state.</strong> Sessions, limits and locks are in Redis; files are on a shared volume; any replica can serve any request.</li>
+<li><strong>Services hold no state.</strong> Sessions, limits, locks and files live outside the services; any replica can serve any request.</li>
 <li><strong>Never trust the client.</strong> The server checks login, role and ownership on every request.</li>
 <li><strong>Events can't be lost and can be applied twice safely.</strong> The outbox saves the event with the change; consumers detect duplicates.</li>
-<li><strong>Keep it simple.</strong> Nothing that Docker Compose on one host plus two Pis can't run.</li>
+<li><strong>Keep it simple.</strong> Nothing that Docker Compose on a few small hosts can't run.</li>
 </ol>
 <h2 id="33-containers">3.3 Containers</h2>
 <figure><a href="images/02-containers.svg" target="_blank" title="Open full size"><img alt="Container view" src="images/02-containers.svg" loading="lazy"></a><figcaption>Container view</figcaption></figure>
@@ -1048,6 +1124,7 @@ Get-ChildItem *.drawio | ForEach-Object {
 </tr>
 </tbody>
 </table>
+<p><strong>In the suite set-up</strong> (production, not deployed yet) business data, files (GridFS), sessions, idempotency keys and leader locks are all in the suite's shared database, in our own <code>inventory</code> database. Each host has a Redis for caches and rate limits only.</p>
 <p><strong>File layout:</strong></p>
 <pre><code>/srv/sia-data/
   protected/   orders/&lt;orderId&gt;/&lt;fileId&gt;.&lt;ext&gt;   labels/&lt;fileId&gt;.pdf   meta/&lt;fileId&gt;.json   (document-svc + X-Accel-Redirect only)
@@ -1155,6 +1232,43 @@ Get-ChildItem *.drawio | ForEach-Object {
 <td><strong>dropped</strong> (empty legacy collection)</td>
 <td>0</td>
 <td>—</td>
+</tr>
+</tbody>
+</table>
+<p>Some settings add collections (<a href="../BSD.md">BSD §3.1</a> has the rights, §5.13–5.15 the fields):</p>
+<table>
+<thead>
+<tr>
+<th>Collection</th>
+<th>Owner</th>
+<th>Used when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sessions</code>, <code>signin_states</code>, <code>mobile_codes</code></td>
+<td>identity</td>
+<td><code>AUTH_MODE=suite</code></td>
+</tr>
+<tr>
+<td><code>idempotency_inventory</code>, <code>idempotency_order</code>, <code>locks_&lt;service&gt;</code></td>
+<td>the service named</td>
+<td><code>SHARED_STATE=mongo</code></td>
+</tr>
+<tr>
+<td><code>files_meta</code>, bucket <code>files_protected</code></td>
+<td>document</td>
+<td><code>FILE_STORE=gridfs</code></td>
+</tr>
+<tr>
+<td>buckets <code>files_incoming</code>, <code>files_public</code></td>
+<td>catalog and media-worker</td>
+<td><code>FILE_STORE=gridfs</code></td>
+</tr>
+<tr>
+<td><code>stores_schema</code></td>
+<td>the schema step (<code>svc_schema</code>)</td>
+<td><code>MONGO_SCHEMA=external</code></td>
 </tr>
 </tbody>
 </table>
@@ -1317,7 +1431,10 @@ Get-ChildItem *.drawio | ForEach-Object {
 <h3 id="accounts"><code>accounts</code></h3>
 <p><code>id</code> (unique) · <code>email</code> (unique, case-insensitive) · <code>passwordHash</code> (Argon2id; legacy hash upgraded at next login) · <code>firstname</code>, <code>lastname</code>, <code>phone</code> · <code>role</code> · <strong><code>status</code></strong> · <code>isCimh</code> · <code>organisationText</code> (typed) → <strong><code>organisationId</code></strong> (set at approval) · <code>department</code>, <code>country</code> · <code>addresses[]</code> (max 10) · <code>defaults{site, location, shelf}</code> (staff) · <code>verifiedAt</code>, <code>approvedBy/At</code>, <code>rejection</code> · <code>statusHistory[]</code> · <code>failedLogins</code> · <code>mfa</code> · <code>approvalReminderAt</code> · <code>erasureRequestedAt</code> (the person asked to be deleted) · <code>deletedAt</code> (purge or erasure in progress) · <code>outbox[]</code>.
 Removed: <code>cart</code> (moves to <code>orders</code>), <code>emailconfirmed</code>, <code>registered</code>, <code>timestamp</code>, <code>password</code>.
-Rule: an <code>ACTIVE</code> non-CIMH account must have an <code>organisationId</code>.</p>
+Rule: an <code>ACTIVE</code> non-CIMH account must have an <code>organisationId</code>.
+<strong>In suite mode</strong> this is a directory: <code>id</code> is the account's id at the sign-in service, and name, email, role and organisation are rewritten at every sign-in. No password, second factor, country, department or phone is stored here. The same holds for the ids of <code>organisations</code>.</p>
+<h3 id="sessions-signin_states-mobile_codes-suite-mode"><code>sessions</code>, <code>signin_states</code>, <code>mobile_codes</code> (suite mode)</h3>
+<p><code>sessions</code>: one document per signed-in browser or phone, with the hash of its handle, the encrypted tokens, <code>sub</code>, <code>sid</code>, <code>app</code>, <code>kind</code>, <code>accessExp</code>, <code>expiresAt</code> (7 days less 5 min from the sign-in, <strong>TTL index</strong>). <code>signin_states</code>: a sign-in on its way (10 min). <code>mobile_codes</code>: the one-time code for SIA Mobile (60 s).</p>
 <h3 id="temp"><code>temp</code></h3>
 <p>Verification and reset codes: <code>kind</code>, <code>accountId</code>, <strong><code>codeHash</code></strong> (for checking), <code>codeEnc</code> (an AES-GCM sealed copy that notification-svc can claim <strong>once</strong> to send the email, then removed), <code>newEmail</code> (email changes only), <code>attempts</code> (max 5), <code>sentCount</code> (max 3 per hour), <code>expireAt</code> (+15 min, <strong>TTL index</strong>).</p>
 <h3 id="organisations"><code>organisations</code> ✚</h3>
@@ -1547,6 +1664,14 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td>90 days, then deleted (audit entries have personal data removed)</td>
 </tr>
 <tr>
+<td>Sessions (suite mode)</td>
+<td>7 days less 5 min from the sign-in (TTL index)</td>
+</tr>
+<tr>
+<td>Accounts gone at the sign-in service (suite mode)</td>
+<td>Suspended at once, deleted after 90 days</td>
+</tr>
+<tr>
 <td>Carts</td>
 <td>Emptied after <strong>180 days</strong> of inactivity</td>
 </tr>
@@ -1573,7 +1698,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tbody>
 </table>
 <p><strong>Right of access:</strong> people download their own data from their profile (staff appear by role only); admins can export anyone's. Each export is audited.</p>
-<p><strong>Right to erasure:</strong> the person asks from their profile (password required), and an admin erases the account with a reason. The name, contact details, addresses and sign-in are removed, sessions end, the person's audit entries lose name and IP, and <code>user.deleted</code> tells other services to replace the personal data on requests with <code>[deleted]</code> (open requests are cancelled). The financial fields and the audit trail are kept. The 90-day purge of rejected and expired accounts uses the same steps.</p>
+<p><strong>Right to erasure:</strong> the person asks from their profile (password required; in suite mode the account's email is typed instead), and an admin erases the account with a reason. The name, contact details, addresses and sign-in are removed, sessions end, the person's audit entries lose name and IP, and <code>user.deleted</code> tells other services to replace the personal data on requests with <code>[deleted]</code> (open requests are cancelled). The financial fields and the audit trail are kept. The 90-day purge of rejected and expired accounts uses the same steps.</p>
 <h2 id="49-migration-from-the-legacy-data">4.9 Migration from the legacy data</h2>
 <table>
 <thead>
@@ -1585,7 +1710,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <tbody>
 <tr>
 <td><code>accounts.password</code></td>
-<td>Argon2id at next login</td>
+<td>Argon2id at next login. Behind the suite's sign-in service: not migrated, people set a new one, and all account ids change (<a href="#13-data-migration">Chapter 13.4.1</a>)</td>
 </tr>
 <tr>
 <td>65 existing accounts (56 user, 6 staff, 3 admin)</td>
@@ -1658,6 +1783,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <li>If an account has been waiting more than 48 h, admins get a reminder.</li>
 </ol>
 <p>Account statuses: see <a href="#22-account-life-cycle">Chapter 2.2</a>.</p>
+<p><strong>With the suite's sign-in service</strong> (production, not deployed yet) steps 1 and 2 happen on its pages. Everyone waits for a decision, <code>@cimh.edu.bb</code> addresses too. The admin decides in SIA under Pending accounts: an organisation (on record or a new name) and customer or staff, or a reason for refusing. identity-svc passes the decision on, and the sign-in service records it and emails the person. If SIA says the decision could not be confirmed, reload the list before deciding again.</p>
 <h2 id="52-submitting-a-request">5.2 Submitting a request</h2>
 <ol>
 <li>A customer (an active member-organisation <code>user</code>) adds items to the cart. Pro Bono items are capped at their per-request maximum.</li>
@@ -1766,7 +1892,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <p>Every scan is sent with an <strong>Idempotency-Key</strong>, so a mobile scan replayed from the offline queue is never applied twice. Each stow or pick updates the unit, adds a <code>history</code> record and publishes events that update stock levels (and trigger low-stock emails).</p>
 <h2 id="57-protected-file-download">5.7 Protected file download</h2>
 <figure><a href="images/17-protected-download.svg" target="_blank" title="Open full size"><img alt="Protected download" src="images/17-protected-download.svg" loading="lazy"></a><figcaption>Protected download</figcaption></figure>
-<p>document-svc checks the caller's permission: staff and admins always have access; a customer must own the request or belong to the same organisation, which document-svc confirms with order-svc. If allowed, nginx streams the file from a hidden internal location. Files are never served from a path the user supplies.</p>
+<p>document-svc checks the caller's permission: staff and admins always have access; a customer must own the request or belong to the same organisation, which document-svc confirms with order-svc. If allowed, nginx streams the file from a hidden internal location. Files are never served from a path the user supplies. In the suite set-up files are in the database, and document-svc sends them itself after the same check.</p>
 <h2 id="58-notifications-emails">5.8 Notifications (emails)</h2>
 <table>
 <thead>
@@ -1830,10 +1956,11 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tr>
 </tbody>
 </table>
-<p>All emails are sent by notification-svc through the CIMH mail server, at most once per event, with retries and the DLQ if sending keeps failing.</p></section>
+<p>All emails are sent by notification-svc through the CIMH mail server, at most once per event, with retries and the DLQ if sending keeps failing. In the suite set-up notification-svc decides who gets which mail and publishes one event per mail (<code>notify.outbound</code>); the suite's mail service holds the templates and sends. The account mails (first six rows, except suspension and what concerns erasure) are then the sign-in service's own.</p></section>
 <section class="chapter" id="06-security"><h1 id="6-security">6. Security</h1>
 <p>Source: <a href="../SECURITY.md">Security and Threat Model</a>, <a href="../TAD.md">TAD §8</a>, <a href="../TRD.md">TRD §4.2, §5</a>.</p>
 <h2 id="61-login-and-tokens">6.1 Login and tokens</h2>
+<p>Every service checks every token itself, against the issuer's public keys. Who issues it depends on the set-up (<a href="#two-set-ups">Chapter 3</a>). <strong>Own mode</strong> (development, CI, staging demo):</p>
 <figure><a href="images/18-auth-tokens.svg" target="_blank" title="Open full size"><img alt="Login, refresh and revocation" src="images/18-auth-tokens.svg" loading="lazy"></a><figcaption>Login, refresh and revocation</figcaption></figure>
 <table>
 <thead>
@@ -1857,11 +1984,11 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tr>
 <tr>
 <td>Signing</td>
-<td><strong>EdDSA (Ed25519)</strong>; services verify tokens themselves using the cached public keys (JWKS)</td>
+<td><strong>ES256</strong>; services verify tokens themselves using the cached public keys (JWKS)</td>
 </tr>
 <tr>
 <td>Access token</td>
-<td>15 min; claims <code>sub</code>, <code>role</code>, <code>org</code>, <code>status</code>, <code>jti</code></td>
+<td>15 min; claims <code>iss</code>, <code>sub</code>, <code>aud</code>, <code>roles</code>, <code>org_id</code>, <code>sid</code>, <code>jti</code>, <code>iat</code>, <code>exp</code>; no email or name. Audience and roles together give the rights</td>
 </tr>
 <tr>
 <td>Refresh token</td>
@@ -1885,10 +2012,55 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tr>
 <tr>
 <td>Between services</td>
-<td>Short-lived service tokens issued by identity-svc</td>
+<td>Each service is an OAuth client and fetches a 15-minute token; the called endpoint checks its scope</td>
 </tr>
 </tbody>
 </table>
+<p><strong>Suite mode</strong> (production, not deployed yet):</p>
+<figure><a href="images/32-suite-sign-in.svg" target="_blank" title="Open full size"><img alt="Suite mode: sign-in and session check" src="images/32-suite-sign-in.svg" loading="lazy"></a><figcaption>Suite mode: sign-in and session check</figcaption></figure>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Design</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Issuer</td>
+<td>The suite's sign-in service, for people and for services. Passwords, lockout and the second factor (required for all staff) are its own</td>
+</tr>
+<tr>
+<td>Web</td>
+<td>A cookie with a random <strong>session handle</strong> (<code>stores_session</code>, <code>sia_session</code>), never a token. Changes need the CSRF token and the app's own <code>Origin</code></td>
+</tr>
+<tr>
+<td>Mobile</td>
+<td>Signs in in the phone's browser, returns with a one-time code (60 s, PKCE), then holds a handle, sealed in the Android Keystore</td>
+</tr>
+<tr>
+<td>Session</td>
+<td>Kept by identity-svc in MongoDB, tokens encrypted. Lasts just under 7 days from the sign-in</td>
+</tr>
+<tr>
+<td>Every API call</td>
+<td>The gateway asks identity-svc for the session's token and puts it in the <code>Authorization</code> header, whatever the client sent there</td>
+</tr>
+<tr>
+<td>Refresh</td>
+<td>On the server, by one process at a time</td>
+</tr>
+<tr>
+<td>How access ends</td>
+<td>The session is deleted: on sign-out, or when the sign-in service reports a sign-out or suspension. No revocation list</td>
+</tr>
+<tr>
+<td>Sign-in service down</td>
+<td>Signed-in work continues until the token runs out (at most 15 min), then answers 503. Sessions survive</td>
+</tr>
+</tbody>
+</table>
+<p>What this means for the threats below is in 6.7.1.</p>
 <h2 id="62-authorisation">6.2 Authorisation</h2>
 <ul>
 <li>Every endpoint declares the role it requires.</li>
@@ -1919,7 +2091,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tr>
 <tr>
 <td>Rate limits</td>
-<td>nginx (20 requests/s for the API in general; 5 requests/min for auth) + per-account limits in Redis</td>
+<td>nginx (20 requests/s for the API in general; 5 requests/min for auth; suite mode: 30 sign-in starts and returns per minute) + per-account limits in Redis</td>
 </tr>
 <tr>
 <td>Secrets</td>
@@ -2128,7 +2300,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <tr>
 <td><strong>TB3</strong> Service → service</td>
 <td>Internal HTTP</td>
-<td>Service tokens (5 min), <code>/internal/*</code> never routed by nginx</td>
+<td>Service tokens (15 min, one client per service, the scope is checked), <code>/internal/*</code> never routed by nginx</td>
 </tr>
 <tr>
 <td><strong>TB4</strong> Services → data (MongoDB, Kafka, Redis)</td>
@@ -2157,6 +2329,159 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tr>
 </tbody>
 </table>
+<h3 id="671-with-the-suites-sign-in-service-auth_modesuite">6.7.1 With the suite's sign-in service (<code>AUTH_MODE=suite</code>)</h3>
+<p><strong>What we trust the sign-in service with.</strong> It decides who a person is, checks the password and the second factor, and gives the roles. A mistake or a break-in there is a break-in here: whoever controls its signing key can be anyone in SHOP and SIA. We limit this in three ways:
+- Every service still checks signature, issuer, audience and expiry of every token itself. A token made for another application is refused.
+- Roles are read only from the audience they belong to: a SHOP token never gives staff rights.
+- Ownership checks (T-12), quotes, stock rules and the audit log stay in the platform.</p>
+<p><strong>Boundaries that change:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Boundary</th>
+<th>In suite mode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>TB1</strong> Internet → load balancer → gateway</td>
+<td>The load balancer ends TLS. The gateway speaks HTTP and believes <code>X-Forwarded-For</code> only from the addresses in <code>GATEWAY_TRUSTED_PROXIES</code>. Its ports must be closed to everyone else by the host firewall</td>
+</tr>
+<tr>
+<td><strong>TB2</strong> Gateway → services</td>
+<td>The gateway asks identity-svc about the session of every API call, <strong>removes any <code>Authorization</code> header the client sent</strong> and puts the token there. Services still verify the token</td>
+</tr>
+<tr>
+<td><strong>TB3</strong> Service → service</td>
+<td>Tokens come from the sign-in service; each service has its own client secret</td>
+</tr>
+<tr>
+<td><strong>TB4</strong> Services → data</td>
+<td>Shared database and broker, over TLS, with this platform's own users. Service users hold no schema rights; the schema step has its own user</td>
+</tr>
+<tr>
+<td><strong>TB5</strong> Main host ↔ Pis</td>
+<td>Does not exist</td>
+</tr>
+<tr>
+<td><strong>TB9</strong> identity-svc ↔ sign-in service</td>
+<td>Sign-in, refresh, service tokens, approvals, profile. Client secrets; answers verified against its published keys</td>
+</tr>
+<tr>
+<td><strong>TB10</strong> Sign-in service → gateway</td>
+<td><code>POST /auth/backchannel-logout</code>: allowed only from <code>GATEWAY_BACKCHANNEL_ALLOW</code>, and the logout token's signature is verified</td>
+</tr>
+<tr>
+<td><strong>TB11</strong> Host 2 → host 1</td>
+<td>ClamAV (port 3310) has no sign-in of its own: the firewall must admit only host 2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What browsers and phones hold.</strong> A random session handle, never a token. MongoDB keeps a SHA-256 of the handle and the tokens encrypted with <code>DATA_KEY</code>, so a copy of the database gives nobody a session.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Browser</th>
+<th>SIA Mobile</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Handle</td>
+<td>Cookie <code>stores_session</code> (SHOP) or <code>sia_session</code> (SIA): <code>HttpOnly; Secure; SameSite=Lax</code>, this host only, path <code>/api</code></td>
+<td>Sealed with a key in the Android Keystore; sent as <code>Authorization: Bearer</code></td>
+</tr>
+<tr>
+<td>Protection against forged requests</td>
+<td>Every change needs the CSRF token in a header <strong>and</strong> the app's own <code>Origin</code>; otherwise 403 <code>CSRF_FAILED</code></td>
+<td>Not needed: no cookie is sent</td>
+</tr>
+<tr>
+<td>How it is obtained</td>
+<td>Sign-in with <code>state</code>, <code>nonce</code> and PKCE, tied to the browser that started it by a short-lived cookie</td>
+<td>A one-time code (60 s, stored as a hash) that comes back through the app's own link and works only with the app's PKCE secret</td>
+</tr>
+<tr>
+<td>How it ends</td>
+<td>Signing out, a sign-out or suspension at the sign-in service, or just under 7 days</td>
+<td>The same</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Who owns the identity threats (6.8 and T-12) in suite mode:</strong></p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Owner</th>
+<th>What stays here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T-01 Password guessing</td>
+<td>Sign-in service</td>
+<td>30 sign-in starts and returns per minute per address at the gateway</td>
+</tr>
+<tr>
+<td>T-02 Finding out who has an account</td>
+<td>Sign-in service</td>
+<td>SHOP and SIA have no sign-in or sign-up form</td>
+</tr>
+<tr>
+<td>T-03 Stolen refresh token</td>
+<td><strong>Shared</strong></td>
+<td>Refresh tokens never leave the server; a lease keeps two processes from using one twice, which the sign-in service would treat as theft</td>
+</tr>
+<tr>
+<td>T-04 Admin takeover</td>
+<td><strong>Shared</strong></td>
+<td>The second factor is the sign-in service's. The platform audits every admin action; admin sessions are not shortened to 8 h</td>
+</tr>
+<tr>
+<td>T-05 False claim of an organisation</td>
+<td><strong>Shared</strong></td>
+<td>A Stores admin decides every sign-up in SIA, <code>@cimh.edu.bb</code> included. The admin role cannot be given there</td>
+</tr>
+<tr>
+<td>T-06 Forged token</td>
+<td><strong>Shared</strong></td>
+<td>The same check in every service (T-06). The signing key is the sign-in service's</td>
+</tr>
+<tr>
+<td>T-07 Code guessing</td>
+<td>Sign-in service</td>
+<td>–</td>
+</tr>
+<tr>
+<td>T-08 Denied acceptance</td>
+<td>Platform</td>
+<td>Unchanged</td>
+</tr>
+<tr>
+<td>T-09 Suspended user keeps working</td>
+<td><strong>Shared</strong></td>
+<td>Suspension happens there. Its logout call deletes the sessions at once. Should that call be lost, the refresh is refused, so access ends within 15 minutes</td>
+</tr>
+<tr>
+<td>T-10 Session theft by script</td>
+<td>Platform</td>
+<td>Unchanged, and a script finds no token</td>
+</tr>
+<tr>
+<td>T-11 Forged cross-site request</td>
+<td>Platform</td>
+<td>CSRF token and <code>Origin</code>, checked in one place (the session check)</td>
+</tr>
+<tr>
+<td>T-12 Reading other people's data</td>
+<td>Platform</td>
+<td>Unchanged</td>
+</tr>
+</tbody>
+</table>
+<p><strong>New risks:</strong> the sign-in service being down stops all signed-in work after at most 15 minutes (TAD §12, R9). <code>DATA_KEY</code> must be the same on both hosts (replacing it: 6.10). The erasure of an account is confirmed by typing its email, because the platform no longer knows a password; the endpoint still needs an admin.</p>
 <h2 id="68-threats-and-controls-stride">6.8 Threats and controls (STRIDE)</h2>
 <p>Status: ✅ designed (in TAD/TRD/API) · 🛠 build task · ⚠ residual risk accepted / needs decision.</p>
 <h3 id="51-identity-and-access-identity-svc-login">5.1 Identity and access (identity-svc, login)</h3>
@@ -2217,7 +2542,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td>E</td>
 <td>JWT forgery / algorithm confusion</td>
 <td>H</td>
-<td>EdDSA only; library pinned to <code>alg=EdDSA</code>; key from JWKS by <code>kid</code>; <code>exp</code>, <code>nbf</code>, <code>iss</code>, <code>aud</code> checked</td>
+<td>ES256 only; library pinned to <code>alg=ES256</code>; header <code>typ: at+jwt</code> required; key from JWKS by <code>kid</code>; <code>exp</code>, <code>iss</code>, <code>aud</code> checked; the role is accepted only from the audience it belongs to</td>
 <td>✅</td>
 </tr>
 <tr>
@@ -2595,7 +2920,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td>S/I</td>
 <td>Cross-site WebSocket hijacking of the announcement socket</td>
 <td>M</td>
-<td>Origin must be SHOP/SIA (else HTTP 403); only announcements travel on it; <code>app=sia</code> needs a verified staff cookie, closed 4401 at token expiry</td>
+<td>Origin must be SHOP/SIA (else HTTP 403); only announcements travel on it; <code>app=sia</code> needs a verified staff cookie (in suite mode the token the gateway adds), closed 4401 at token expiry</td>
 <td>✅ (2026-11-23)</td>
 </tr>
 <tr>
@@ -2694,7 +3019,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </thead>
 <tbody>
 <tr>
-<td>JWT signing key (Ed25519)</td>
+<td>JWT signing key (EC P-256, ES256); own mode only</td>
 <td>identity-svc</td>
 <td>Docker secret</td>
 <td>Yearly; JWKS publishes old + new keys during overlap</td>
@@ -2712,10 +3037,22 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td>Yearly</td>
 </tr>
 <tr>
-<td>Service credentials (for <code>/internal/service-token</code>)</td>
-<td>Each service</td>
+<td>Service client secrets (<code>SERVICE_SECRET</code>, one per service)</td>
+<td>Each service, and whoever issues the tokens: identity-svc in own mode, the sign-in service in suite mode</td>
 <td>Docker secrets</td>
 <td>Yearly</td>
+</tr>
+<tr>
+<td>Sign-in client secrets of SHOP and SIA (suite mode)</td>
+<td>identity-svc and the sign-in service</td>
+<td>Secret files</td>
+<td>Yearly</td>
+</tr>
+<tr>
+<td><code>DATA_KEY</code> (encrypts TOTP secrets in own mode, session tokens in suite mode)</td>
+<td>identity-svc, the same on both hosts</td>
+<td>Secret file</td>
+<td>After an exposure only. In suite mode: stop identity-svc on both hosts, empty <code>sessions</code> and <code>signin_states</code>, replace the key on both, start again. Everybody signs in again. With the old records left in place their calls fail with 500</td>
 </tr>
 <tr>
 <td>SMTP (CIMH mail)</td>
@@ -2999,6 +3336,13 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <p>Held: JWT forgery (alg none, HS256 with the public key, edited claims), refresh-token reuse, mass assignment, same-organisation rules, idempotency per caller, paging tampering, upload type checks, revocation failing closed, mobile token storage and pinning.</p></section>
 <section class="chapter" id="07-deployment-operations"><h1 id="7-deployment-and-operations">7. Deployment and operations</h1>
 <p>Source: <a href="../TAD.md">TAD §9–10</a>, <a href="../TRD.md">TRD §6–8</a>.</p>
+<p><strong>Two set-ups.</strong> Sections 7.1 to 7.5 describe the stand-alone stack: one host that runs everything, and two Raspberry Pis. It is complete in the repository and CI rehearses it. Production moves to the <strong>suite set-up</strong>: two hosts behind a load balancer, with the suite's shared database, broker, mail and sign-in service. It is built and <strong>not deployed yet</strong>.</p>
+<figure><a href="images/33-suite-deployment.svg" target="_blank" title="Open full size"><img alt="Suite set-up" src="images/33-suite-deployment.svg" loading="lazy"></a><figcaption>Suite set-up</figcaption></figure>
+<ul>
+<li>Both hosts run the gateway and the services. Host 1 also runs the background processes and the virus scanner; while it is down, uploads are refused and events, emails, PDFs and images wait.</li>
+<li>Release: run the schema step once, then start host 1, then host 2.</li>
+<li>Containers, limits, ports, settings, secrets and failures: <a href="#14-infrastructure">Chapter 14.15</a>.</li>
+</ul>
 <h2 id="71-machines">7.1 Machines</h2>
 <figure><a href="images/06-deployment.svg" target="_blank" title="Open full size"><img alt="Deployment" src="images/06-deployment.svg" loading="lazy"></a><figcaption>Deployment</figcaption></figure>
 <table>
@@ -3366,7 +3710,7 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tr>
 <tr>
 <td>Tokens</td>
-<td>PyJWT (EdDSA)</td>
+<td>PyJWT (ES256)</td>
 <td>Services can verify tokens with the public key only</td>
 </tr>
 <tr>
@@ -3533,6 +3877,10 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td>Decision: local files</td>
 </tr>
 <tr>
+<td>Our own sign-in in production</td>
+<td>One account for every CIMH application, at the suite's sign-in service (own sign-in stays for development, CI and staging)</td>
+</tr>
+<tr>
 <td>Online payments</td>
 <td>Business model is quote → accept</td>
 </tr>
@@ -3667,8 +4015,8 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 </tr>
 <tr>
 <td>0007</td>
-<td>EdDSA tokens, JWKS, Redis revocation</td>
-<td>Accepted</td>
+<td>ES256 tokens, JWKS, Redis revocation (own mode)</td>
+<td>Accepted (amended 2026-12-23)</td>
 </tr>
 <tr>
 <td>0008</td>
@@ -3710,6 +4058,21 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td>Quote → view and sign replaces online payment</td>
 <td>Accepted (amended 2026-11-17)</td>
 </tr>
+<tr>
+<td>0016</td>
+<td>Server push over a WebSocket from <code>catalog-push</code></td>
+<td>Accepted</td>
+</tr>
+<tr>
+<td>0017</td>
+<td>Sign-in through the suite's sign-in service; identity-svc keeps the sessions</td>
+<td>Accepted; built, not deployed</td>
+</tr>
+<tr>
+<td>0018</td>
+<td>Production on two hosts with the suite's shared database, broker and mail service</td>
+<td>Accepted; built, not deployed</td>
+</tr>
 </tbody>
 </table>
 <h2 id="93-glossary">9.3 Glossary</h2>
@@ -3750,8 +4113,8 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <td>Dead-letter queue: where messages go after all retries fail</td>
 </tr>
 <tr>
-<td><strong>EdDSA / Ed25519</strong></td>
-<td>Signature algorithm used for tokens</td>
+<td><strong>ES256</strong></td>
+<td>Signature algorithm used for tokens (ECDSA on the curve P-256)</td>
 </tr>
 <tr>
 <td><strong>Idempotent</strong></td>
@@ -3768,6 +4131,10 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <tr>
 <td><strong>KRaft</strong></td>
 <td>Kafka's built-in cluster coordination (no ZooKeeper)</td>
+</tr>
+<tr>
+<td><strong>Own mode / suite mode</strong></td>
+<td>Who signs people in: identity-svc itself, or the suite's sign-in service</td>
 </tr>
 <tr>
 <td><strong>Pro Bono</strong></td>
@@ -3788,6 +4155,18 @@ Updated <strong>in the same transaction</strong> as every scan, with counts reco
 <tr>
 <td><strong>Cut-over</strong></td>
 <td>The single maintenance window in which production data moves from legacy to v2 and traffic switches</td>
+</tr>
+<tr>
+<td><strong>Session handle</strong></td>
+<td>Random value a browser or phone holds instead of a token in suite mode</td>
+</tr>
+<tr>
+<td><strong>Sign-in service</strong></td>
+<td>The suite's service that signs people in for every CIMH application (OpenID Connect)</td>
+</tr>
+<tr>
+<td><strong>Suite</strong></td>
+<td>CIMH's applications together, with the infrastructure they share</td>
 </tr>
 <tr>
 <td><strong>TTL index</strong></td>
@@ -4219,6 +4598,81 @@ other status must be listed on the operation. The Schemathesis contract tests ap
 </tr>
 </tbody>
 </table>
+<h3 id="signing-in-through-the-suite-auth_modesuite">Signing in through the suite (<code>AUTH_MODE=suite</code>)</h3>
+<p>The screens in this document are described for the platform's own sign-in (<code>own</code> mode: development, CI, staging demo). Production will use the suite's sign-in service instead; this is built but <strong>not deployed yet</strong>. In that mode SHOP, SIA and SIA Mobile have no password, sign-up or code screens of their own. All other screens are the same.</p>
+<table>
+<thead>
+<tr>
+<th>Screen</th>
+<th>In suite mode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S-16 <code>/login</code>, A-21 <code>/login</code></td>
+<td>One button, <strong>Sign in</strong>, and one line: you sign in on the CIMH sign-in page, with one account for every CIMH application. The button opens that page; afterwards the person is back where they were (<code>returnTo</code>). The page never goes there by itself</td>
+</tr>
+<tr>
+<td>S-16, when a sign-in did not finish</td>
+<td><code>/login?error=…</code> says why: the sign-in was cancelled, the account has no access to this app, the email address belongs to another entry, the sign-in service is not available, or it failed for another reason</td>
+</tr>
+<tr>
+<td>S-13, S-14, S-15, S-17, S-18, <code>/mfa-setup</code></td>
+<td>Not used: the address leads to <code>/login</code>. The SHOP header's <strong>Sign up</strong> opens the sign-in service</td>
+</tr>
+<tr>
+<td>S-19, A-21 <code>/profile</code></td>
+<td>Name, country, department and phone can be read but not changed here ("Change your name on the CIMH sign-in page"). When the last three cannot be read, the page says so. <strong>Sign-in</strong> is a link to the person's own page at the sign-in service (email, password, second factor). Addresses, the default warehouse place and "Your data" work as before</td>
+</tr>
+<tr>
+<td>S-19, A-21, A-17: asking for or carrying out an erasure</td>
+<td>Confirmed by typing the account's <strong>email address</strong>, not a password</td>
+</tr>
+<tr>
+<td>A-01, A-00</td>
+<td>The count and the rows of waiting accounts come from the sign-in service. A row leads to A-16</td>
+</tr>
+<tr>
+<td>A-16 Pending accounts</td>
+<td>Lists the sign-ups waiting at the sign-in service, <code>@cimh.edu.bb</code> addresses included. Decided <strong>one at a time</strong>, no bulk. Names are plain text: there is no account to open before the first sign-in. <strong>Approve</strong>: an organisation on record or a new name, and customer or staff (never administrator). <strong>Deny</strong>: a reason. If the decision could not be confirmed, reload the list before deciding again</td>
+</tr>
+<tr>
+<td>A-17 Accounts</td>
+<td>Only people who have signed in at least once. Role, Suspend, Reactivate and "Reset two-step verification" are not here; a link opens the sign-in service's administration page. Export and Erase stay</td>
+</tr>
+<tr>
+<td>A-18 Organisations</td>
+<td>Read only, with the same link</td>
+</tr>
+<tr>
+<td>M-01 Login</td>
+<td>One button that opens the phone's browser. After signing in, the phone returns to the app</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>In suite mode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Session ended (after 7 days, signed out elsewhere, suspended)</td>
+<td>There is no silent refresh. The next call answers 401 and the person signs in again; unsaved form data is kept as before</td>
+</tr>
+<tr>
+<td>Log out</td>
+<td>Ends the session here and then at the sign-in service, so the next person at that computer must sign in</td>
+</tr>
+<tr>
+<td>SIA Mobile after 7 days</td>
+<td>"Signed out": sign in again. <strong>Scans waiting in the phone are kept</strong> and are sent after the same account signs in</td>
+</tr>
+</tbody>
+</table>
+<p>Journeys: in J-01 steps 1 and 2 and all of J-11 take place on the sign-in service's pages; J-08 is one decision at a time.</p>
 <h2 id="112-shop-screens">11.2 SHOP: screens</h2>
 <figure><a href="images/19-shop-sitemap.svg" target="_blank" title="Open full size"><img alt="SHOP navigation map" src="images/19-shop-sitemap.svg" loading="lazy"></a><figcaption>SHOP navigation map</figcaption></figure>
 <p><strong>Outstanding payments at sign-in</strong> (owner, 2026-11-23): when a customer signs in with delivered paid requests still waiting for a proof of payment, a dialog lists each (what, short ref, delivery date, agreed total; a row opens S-11) with <strong>Continue</strong> and <strong>Go to orders</strong> (→ S-10 <code>?status=payment</code>); once per account per tab session. Plain head since 2026-11-24 (golden-ratio dialogs): "Payment due" beside <strong>Total owed</strong>; the same for <strong>Send proof of payment</strong> (beside <strong>Amount</strong>) and S-12's <strong>Send the signed agreement?</strong> (beside <strong>Total to sign</strong>).</p>
@@ -6007,6 +6461,7 @@ export const cimhDark = {
 <p>Source: <a href="../MIGRATION_PLAN.md">Data Migration Plan</a>. Moves the real data (reference DB <code>inventory</code> on 172.16.0.203, ~1.8k documents + files) into v2 in a single verified cut-over.</p>
 <h2 id="131-purpose">13.1 Purpose</h2>
 <p>How existing data moves from the legacy Flask system into v2 <strong>without loss</strong>: what moves, how each field is transformed, how it is checked, the dry-run schedule, the cut-over steps and how to roll back.</p>
+<p><strong>Two targets.</strong> The plan was written for the stand-alone stack with its own sign-in. Production will run behind the suite's sign-in service. The mapping, checks and order stay the same; what differs is in <strong>13.4.1</strong> (accounts and ids), at the end of <strong>13.8</strong> (runbook) and at the end of <strong>13.9</strong> (messages).</p>
 <h2 id="132-source-and-target">13.2 Source and target</h2>
 <table>
 <thead>
@@ -6171,6 +6626,46 @@ export const cimhDark = {
 </tr>
 </tbody>
 </table>
+<h3 id="1341-behind-the-suites-sign-in-service">13.4.1 Behind the suite's sign-in service</h3>
+<p>In production people will sign in through the suite's sign-in service (built, <strong>not deployed yet</strong>; TAD §3.1). Then <strong>every account and organisation id changes</strong> to the id the sign-in service uses, and no password is carried over. The converter does this with <code>--mode suite</code>; without it, it works as described in the rest of this plan.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Step</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Dry run: <code>python tools/migrate/legacy_to_v2.py &lt;export&gt; &lt;out&gt; --mode suite</code> (<code>--suite-listing &lt;file&gt;</code>: accounts and organisations the sign-in service already has)</td>
+<td><code>report.json</code>, section <code>suite</code>, and <code>org-matches.local.json</code>. <strong>Exit code 1 while customers without an organisation remain</strong> (<code>assign</code> lists their ids)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>An admin gives each of those customers an organisation (<code>--assign &lt;file&gt;</code>) and confirms organisations that already exist there (<code>--org-matches &lt;file&gt;</code>). Run step 1 again</td>
+<td>Once nobody is left, the same command also writes <code>suite-import.json</code>: personal data, never commit or mail it</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Import that file into the sign-in service</td>
+<td>A map: old account → new id, old organisation → new id</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Convert: the command of step 1 with <code>--map &lt;map&gt;</code> and the <strong>same</strong> <code>--assign</code> and <code>--org-matches</code> files, into an empty folder</td>
+<td>The files to load. <strong>Exit code 3 and nothing written</strong> if an account or organisation is missing from the map</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Load the data and the files</td>
+<td>With files in GridFS: <code>load_files_prod.sh</code> with <code>FILE_STORE=gridfs</code> (scans, then runs <code>files_to_gridfs.py</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Who gets what:</strong> customers become clients of SHOP. Staff get the three staff roles of SIA; admins get those and the administrator role. Staff who have an old request can also sign in to SHOP. Staff and admins belong to the organisation <code>CIMH</code>; customers with an institute address to <code>CIMH (customers)</code>.</p>
+<p><strong>Not known yet:</strong> the formats of the import file and the map are our assumption. Check them with the sign-in service's importer before the first rehearsal; they are defined in one file, <code>tools/migrate/suite_accounts.py</code>. <code>dr1.py</code> (the checks of a dry run) has not been run on <code>--mode suite</code> output, and <code>load_prod.sh</code> loads only into the stand-alone stack's own database container.</p>
 <h2 id="135-mapping-by-collection">13.5 Mapping by collection</h2>
 <p>Field-level targets are in the <a href="../BSD.md">BSD</a>. Order of execution follows dependencies.</p>
 <h3 id="m01-misc-catalog-reference-data">M01 <code>misc</code> (→ catalog reference data)</h3>
@@ -6217,6 +6712,7 @@ export const cimhDark = {
 </tbody>
 </table>
 <h3 id="m02-organisations-new-and-accounts">M02 <code>organisations</code> (new) and <code>accounts</code></h3>
+<p>The table is the own-sign-in target. With the suite's sign-in service: <code>id</code> and <code>organisationId</code> come from the map, <code>passwordHash</code>, <code>legacyPasswordHash</code> and <code>verifiedAt</code> are not written, and <code>country</code>, <code>department</code> and <code>phone</code> go to the sign-in service instead.</p>
 <ol>
 <li><strong>Organisations</strong> are created from distinct values found in <code>orders.shipto.organization</code> / <code>billedto.organization</code> and account data, normalised (trim, case-fold), <strong>reviewed by an admin</strong> in the dry-run report (merge duplicates, set country). CIMH itself becomes an organisation for <code>@cimh.edu.bb</code> accounts.</li>
 <li><strong>Accounts:</strong></li>
@@ -6648,6 +7144,58 @@ export const cimhDark = {
 </tr>
 </tbody>
 </table>
+<p><strong>With the suite's sign-in service</strong> the runbook has the same order. What is different:</p>
+<table>
+<thead>
+<tr>
+<th>T</th>
+<th>Step</th>
+<th>Owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Before T-5 d</td>
+<td>Dry run in suite mode until nobody lacks an organisation (§13.4.1, steps 1 and 2)</td>
+<td>Admin + tech lead</td>
+</tr>
+<tr>
+<td>T-5 d</td>
+<td>The notice also says: you will set a <strong>new password</strong>; one account for every CIMH application (§13.9)</td>
+<td>Admin</td>
+</tr>
+<tr>
+<td>T-1 d</td>
+<td>Staff send every scan that waits in a phone, then install the new app. <strong>The old queue cannot be sent after the switch</strong>: it belongs to account ids that no longer exist</td>
+<td>Staff</td>
+</tr>
+<tr>
+<td>T-1 d</td>
+<td>Database roles applied, schema step run, services healthy on both hosts with an empty database (Chapter 14.15)</td>
+<td>Tech lead</td>
+</tr>
+<tr>
+<td>T-0:20</td>
+<td>Import the accounts into the sign-in service <strong>without sending mail</strong>, keep the map, then convert with it (§13.4.1, steps 3 and 4)</td>
+<td>Tech lead</td>
+</tr>
+<tr>
+<td>T-0:45</td>
+<td>Role logins with accounts that already exist at the sign-in service; "existing password" does not apply</td>
+<td>Staff + admin</td>
+</tr>
+<tr>
+<td>T-1:00</td>
+<td>The switch is made at the load balancer, not at a local nginx</td>
+<td>Ops</td>
+</tr>
+<tr>
+<td>After T-1:15</td>
+<td>Send the invitation mails. Each new person sets a password from the link in it</td>
+<td>Admin</td>
+</tr>
+</tbody>
+</table>
 <h2 id="139-communication">13.9 Communication</h2>
 <table>
 <thead>
@@ -6677,6 +7225,48 @@ export const cimhDark = {
 <td>Admins</td>
 <td>Review the organisation list and unassigned customers (dry-run report)</td>
 <td>Before DR-2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>With the suite's sign-in service</strong> the messages change. The first notice goes out <strong>five days before</strong> the switch.</p>
+<table>
+<thead>
+<tr>
+<th>Audience</th>
+<th>Message</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Everyone</td>
+<td>Maintenance window. Afterwards you sign in on the CIMH sign-in page, with one account for every CIMH application. <strong>Your old password will not work: set a new password from the email we send after the switch.</strong> The link works for 7 days; after that use "Forgot password"</td>
+<td>T-5 d; the email itself after the switch</td>
+</tr>
+<tr>
+<td>People who already have a CIMH account</td>
+<td>Sign in with that account and its password. Nothing to set</td>
+<td>T-5 d</td>
+</tr>
+<tr>
+<td>Staff with phones</td>
+<td><strong>Before the switch:</strong> open the app, send all waiting scans and check that the queue is empty, then install the new app. Scans still waiting in the old app are lost. <strong>Afterwards:</strong> sign in through the phone's browser, once a week</td>
+<td>T-5 d, reminder T-1 d</td>
+</tr>
+<tr>
+<td>Staff and admins</td>
+<td>A second factor is required for SIA and is set up at the first sign-in</td>
+<td>T-5 d</td>
+</tr>
+<tr>
+<td>Admins</td>
+<td>New sign-ups wait in SIA under Pending accounts, <code>@cimh.edu.bb</code> addresses too. Roles and suspensions are managed at the sign-in service</td>
+<td>T-5 d</td>
+</tr>
+<tr>
+<td>People who work with exports or reports</td>
+<td>Account and organisation ids change; do not match on old ids</td>
+<td>T-5 d</td>
 </tr>
 </tbody>
 </table>
@@ -6785,7 +7375,7 @@ export const cimhDark = {
 <section class="chapter" id="14-infrastructure"><h1 id="14-infrastructure-and-environments">14. Infrastructure and environments</h1>
 <p>Source: <a href="../INFRASTRUCTURE.md">Infrastructure and Environment Plan</a>. Machines, VLAN and firewall, Compose services with resource limits, platform configuration, secrets, backups, environments and first-build checklist.</p>
 <h2 id="141-purpose">14.1 Purpose</h2>
-<p>Specifies the <strong>machines, networks, containers and environments</strong> the platform runs on, so DevOps can build, rebuild and scale it the same way every time. Everything here lives as code in <code>deploy/</code> (Compose files, configs, scripts); this document explains it.</p>
+<p>Specifies the <strong>machines, networks, containers and environments</strong> the platform runs on, so DevOps can build, rebuild and scale it the same way every time. Everything here lives as code in <code>deploy/</code> (Compose files, configs, scripts); this document explains it. Everything up to 14.14 describes the stand-alone stack; <strong>production moves to the suite set-up in 14.15</strong>, which is not deployed yet.</p>
 <h2 id="142-machines">14.2 Machines</h2>
 <figure><a href="images/06-deployment.svg" target="_blank" title="Open full size"><img alt="Deployment" src="images/06-deployment.svg" loading="lazy"></a><figcaption>Deployment</figcaption></figure>
 <table>
@@ -6904,7 +7494,7 @@ export const cimhDark = {
 </table>
 <p>Internal TLS (MongoDB replication, Kafka, Redis): a small <strong>private CA</strong> (<code>deploy/pki/</code>, step-ca or openssl scripts) issues certificates for <code>sia-host</code>, <code>sia-pi-a</code>, <code>sia-pi-b</code> and service clients; 1-year validity, renewal reminder alert at 30 days.</p>
 <h3 id="33-firewall-rules">3.3 Firewall rules</h3>
-<p><figure><a href="images/07-networks.svg" target="_blank" title="Open full size"><img alt="Networks" src="images/07-networks.svg" loading="lazy"></a><figcaption>Networks</figcaption></figure>
+<figure><a href="images/07-networks.svg" target="_blank" title="Open full size"><img alt="Networks" src="images/07-networks.svg" loading="lazy"></a><figcaption>Networks</figcaption></figure>
 | From | To | Port | Purpose |
 |---|---|---|---|
 | Internet / LAN | sia-host | 80, 443 | nginx (80 only redirects + ACME) |
@@ -7236,7 +7826,7 @@ rs.initiate({
 </thead>
 <tbody>
 <tr>
-<td>Secrets (passwords, keys, tokens)</td>
+<td>Secrets (passwords, keys, tokens; suite set-up: §15.5)</td>
 <td>Docker <strong>secrets</strong> (files under <code>deploy/secrets/</code>, <code>0400</code>, owned by root), mounted at <code>/run/secrets/*</code>; services read <code>*_FILE</code> env vars</td>
 </tr>
 <tr>
@@ -7539,7 +8129,323 @@ rs.initiate({
 </table>
 <p><strong>Implementation notes.</strong> The first Kafka SCRAM user can't be added through the official image's start script, so <code>kafka-setup</code> connects over the mTLS INTERNAL listener as the broker certificate (a super user) and creates every SCRAM user, topic and ACL. The Kafka image writes its config at start, so <code>/opt/kafka/config</code> is a tmpfs owned by uid 1000 and <code>LOG_DIR=/tmp/kafka-logs</code>; the root filesystem stays read-only. Compose (non-swarm) mounts secret files with the host owner and mode, so <code>provision.sh</code> gives each file to the uid that reads it; mongod refuses a keyfile it doesn't own. The localhost exception allows only <code>createUser</code>, so <code>roles.js</code> creates root first; <code>provision.sh</code> passes the user passwords to it on stdin.</p>
 <p><strong>Rehearsal.</strong> <code>tools/infra/rehearsal/run.sh</code> runs §10 steps 4–9 on one Docker host with the real files (<code>extends</code> from <code>compose.prod.yml</code>) and checks 26 assertions: 1 primary + 2 secondaries, failover to a Pi and fail-back to sia-host (priority 10), TLS required, per-service Mongo/Redis/Kafka permissions (allowed and denied), identity-svc → outbox relay → Kafka over SASL_SSL, backup from a secondary and a verified restore. CI runs it on every push to <code>main</code> (job <code>rehearsal</code>).</p>
-<p><strong>MongoDB and the Linux kernel.</strong> MongoDB 8.0.21–8.0.29 refuses to start on kernel 6.19+ (tcmalloc/rseq, SERVER-121912/SERVER-125742); 8.0.0–8.0.20 crashes there. All images are pinned to <strong>mongo 8.0.30</strong>, which runs on kernel ≤ 6.18 or ≥ 7.0.14 (not 6.19–7.0.13). Host OS kernels must be in those ranges; check before every kernel upgrade (bootstrap pins the kernel package).</p></section>
+<p><strong>MongoDB and the Linux kernel.</strong> MongoDB 8.0.21–8.0.29 refuses to start on kernel 6.19+ (tcmalloc/rseq, SERVER-121912/SERVER-125742); 8.0.0–8.0.20 crashes there. All images are pinned to <strong>mongo 8.0.30</strong>, which runs on kernel ≤ 6.18 or ≥ 7.0.14 (not 6.19–7.0.13). Host OS kernels must be in those ranges; check before every kernel upgrade (bootstrap pins the kernel package).</p>
+<h2 id="1415-suite-set-up-two-hosts-and-shared-services">14.15. Suite set-up: two hosts and shared services</h2>
+<p><strong>Built, not deployed yet.</strong> The rest of this chapter describes the stand-alone stack (<code>compose.prod.yml</code> and the two Pis): one host that runs everything itself. It stays in the repository, and CI rehearses it. Production moves to the set-up in this section (<a href="../adr/0018-production-on-the-suites-shared-infrastructure.md">ADR-0018</a>): the platform is one application of the suite, on two hosts behind a load balancer, with the suite's sign-in service, database, broker and mail service.</p>
+<p><figure><a href="images/33-suite-deployment.svg" target="_blank" title="Open full size"><img alt="Suite set-up" src="images/33-suite-deployment.svg" loading="lazy"></a><figcaption>Suite set-up</figcaption></figure>
+<p>The modes of the services are set per environment (TAD §3.1). <code>compose.prod.yml</code> does not choose <code>AUTH_MODE</code>, so its services refuse to start until its environment file names one.</p>
+<h3 id="14151-files">14.15.1 Files</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>deploy/compose.suite.yml</code></td>
+<td>The whole deployment, for both hosts. The modes are fixed in it: <code>AUTH_MODE=suite</code>, <code>MONGO_SCHEMA=external</code>, <code>SHARED_STATE=mongo</code>, <code>FILE_STORE=gridfs</code>, <code>NOTIFY_MODE=suite</code></td>
+</tr>
+<tr>
+<td><code>deploy/env/suite.example.env</code></td>
+<td>Every setting with an example value and a comment. Copy it outside the repository, fill it in per host. A setting without a default stops Compose with a message that names it</td>
+</tr>
+<tr>
+<td><code>deploy/gateway/</code></td>
+<td>The gateway image: both web apps, routing, the session check. Its README lists the <code>GATEWAY_*</code> settings</td>
+</tr>
+<tr>
+<td><code>deploy/redis/redis.suite.conf</code></td>
+<td>Redis for caches only</td>
+</tr>
+<tr>
+<td><code>deploy/mongo/roles.js</code></td>
+<td>Users and roles for the shared database, <code>svc_schema</code> included</td>
+</tr>
+</tbody>
+</table>
+<h3 id="14152-what-runs-where">14.15.2 What runs where</h3>
+<table>
+<thead>
+<tr>
+<th>Container</th>
+<th>Host 1</th>
+<th>Host 2</th>
+<th>Memory limit each</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gateway</td>
+<td>✓</td>
+<td>✓</td>
+<td>64 MB</td>
+</tr>
+<tr>
+<td>redis</td>
+<td>✓</td>
+<td>✓</td>
+<td>96 MB</td>
+</tr>
+<tr>
+<td>identity-svc</td>
+<td>✓</td>
+<td>✓</td>
+<td>224 MB</td>
+</tr>
+<tr>
+<td>catalog-svc</td>
+<td>✓</td>
+<td>✓</td>
+<td>192 MB</td>
+</tr>
+<tr>
+<td>catalog-push</td>
+<td>✓</td>
+<td>✓</td>
+<td>128 MB</td>
+</tr>
+<tr>
+<td>inventory-svc, order-svc, document-svc</td>
+<td>✓</td>
+<td>✓</td>
+<td>160 MB</td>
+</tr>
+<tr>
+<td>outbox-relay-identity</td>
+<td>✓</td>
+<td>–</td>
+<td>96 MB</td>
+</tr>
+<tr>
+<td>outbox-relay-catalog, -inventory, -order</td>
+<td>✓</td>
+<td>–</td>
+<td>80 MB</td>
+</tr>
+<tr>
+<td>identity-jobs</td>
+<td>✓</td>
+<td>–</td>
+<td>96 MB</td>
+</tr>
+<tr>
+<td>identity-audit-consumer, identity-account-events, document-consumer</td>
+<td>✓</td>
+<td>–</td>
+<td>128 MB</td>
+</tr>
+<tr>
+<td>catalog-consumer, inventory-consumer, order-consumer</td>
+<td>✓</td>
+<td>–</td>
+<td>112 MB</td>
+</tr>
+<tr>
+<td>order-jobs</td>
+<td>✓</td>
+<td>–</td>
+<td>80 MB</td>
+</tr>
+<tr>
+<td>notification-consumer</td>
+<td>✓</td>
+<td>–</td>
+<td>96 MB</td>
+</tr>
+<tr>
+<td>media-worker (CPU)</td>
+<td>✓</td>
+<td>–</td>
+<td>320 MB</td>
+</tr>
+<tr>
+<td>clamav</td>
+<td>✓</td>
+<td>–</td>
+<td>1,536 MB</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td><strong>≈ 4.3 GB</strong></td>
+<td><strong>≈ 1.2 GB</strong></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Each API service runs one worker process per host. The schema step (256 MB) runs only during a deployment. Prometheus and Alertmanager are not part of this file: the suite's monitoring reads the metrics from the gateway.</p>
+<p><strong>Host 2 depends on host 1 for one thing:</strong> the virus scanner. While host 1 is down, uploads are refused, and events, emails, PDFs and image processing wait. Everything else works. document-svc is therefore checked for "alive" and not for "ready", so that downloads keep working.</p>
+<h3 id="14153-network">14.15.3 Network</h3>
+<table>
+<thead>
+<tr>
+<th>Port on the host's own address</th>
+<th>Who may connect</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8101</td>
+<td>Load balancer</td>
+<td>SHOP, plain HTTP (the load balancer ends TLS)</td>
+</tr>
+<tr>
+<td>8103</td>
+<td>Load balancer</td>
+<td>SIA, plain HTTP</td>
+</tr>
+<tr>
+<td>9201</td>
+<td>Monitoring (<code>METRICS_ALLOW</code>; empty = nobody)</td>
+<td><code>/metrics/&lt;service&gt;</code></td>
+</tr>
+<tr>
+<td>3310, host 1 only</td>
+<td>Host 2</td>
+<td>ClamAV. It has no sign-in: <strong>the host firewall must close it to everyone else</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The sign-in service's logout call also arrives on 8101 or 8103, and only the addresses in <code>BACKCHANNEL_ALLOW</code> are let through. If it calls the hosts directly, the host firewall must admit it too.</p>
+<p>Outbound: the shared database, the broker, the sign-in service, and the internet for virus signatures. The load balancer checks <code>GET /health</code> on 8101 and 8103. It answers from identity-svc's readiness, so a host that cannot check sessions leaves the pool.</p>
+<h3 id="14154-deploying">14.15.4 Deploying</h3>
+<p>Once, before the first start: the database users and roles (<code>deploy/mongo/roles.js</code>), the broker's topics, users and access rules (<code>deploy/kafka/</code>, with one copy per topic), the platform's clients at the sign-in service, and the secret files. After an update that changes <code>roles.js</code>, apply it <strong>before</strong> starting the new build.</p>
+<pre><code class="language-bash">cd deploy; C=&quot;docker compose --env-file &lt;settings&gt; -f compose.suite.yml&quot;
+# 1. Schema step: once per deployment, on one host
+for s in identity catalog inventory order document; do $C --profile schema run --rm &quot;stores-schema-$s&quot;; done
+# 2. Host 1: everything
+$C --profile workers up -d --wait
+# 3. Host 2: gateway and services
+$C up -d --wait
+</code></pre>
+<p>A service whose code does not match the schema refuses to start and names the difference. Then run step 1 with the same images.</p>
+<p>The web apps are part of the gateway image, and their sign-in mode is fixed when the image is built (<code>AUTH_MODE=suite</code>). The gateway refuses to start if its setting says otherwise. The addresses of the sign-in service's pages and of SHOP are settings, not part of the image.</p>
+<h3 id="14155-settings-and-secrets">14.15.5 Settings and secrets</h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HOST_ADDRESS</code></td>
+<td>This host's own address; the ports are opened on it only</td>
+</tr>
+<tr>
+<td><code>CLAMD_HOST</code></td>
+<td><code>clamav</code> on host 1, host 1's address on host 2</td>
+</tr>
+<tr>
+<td><code>STORES_IMAGE_*</code></td>
+<td>The images, by digest</td>
+</tr>
+<tr>
+<td><code>APP_ORIGIN_SHOP</code>, <code>APP_ORIGIN_SIA</code></td>
+<td>Public addresses, exactly as the browser shows them</td>
+</tr>
+<tr>
+<td><code>MOBILE_APP_LINK</code>, <code>APP_LINKS_DIR</code></td>
+<td>SIA Mobile's way back into the app, and the folder with <code>assetlinks.json</code>. Without the first, phones cannot sign in</td>
+</tr>
+<tr>
+<td><code>JWT_ISSUER</code>, <code>OIDC_DISCOVERY_URL</code>, <code>OIDC_TOKEN_URL</code>, <code>JWKS_URL</code>, <code>SERVICE_TOKEN_URL</code>, <code>SUITE_API_URL</code></td>
+<td>The sign-in service. All but the first take several addresses, tried in order</td>
+</tr>
+<tr>
+<td><code>ACCOUNT_URL</code>, <code>ACCOUNT_ADMIN_URL</code></td>
+<td>Its profile page and administration page, for links in the apps</td>
+</tr>
+<tr>
+<td><code>KAFKA_BOOTSTRAP</code>, <code>ACCOUNT_EVENTS_TOPIC</code></td>
+<td>The broker, and the topic in which the sign-in service reports account changes</td>
+</tr>
+<tr>
+<td><code>TRUSTED_PROXIES</code>, <code>BACKCHANNEL_ALLOW</code>, <code>METRICS_ALLOW</code></td>
+<td>Who may name the client's address, who may call the logout path, who may read metrics</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Secrets</strong> are files in <code>SECRETS_DIR</code>, readable by uid 10001 (<code>redis_users.acl</code> by uid 999):</p>
+<table>
+<thead>
+<tr>
+<th>Files</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ca.pem</code></td>
+<td>The certificate authority of the database and the broker</td>
+</tr>
+<tr>
+<td><code>mongo_url_&lt;service&gt;</code>, <code>mongo_url_schema</code></td>
+<td>One connection string per database user</td>
+</tr>
+<tr>
+<td><code>kafka_&lt;name&gt;</code></td>
+<td>Passwords of the broker users <code>stores-&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>oidc_client_secret_shop</code>, <code>oidc_client_secret_sia</code></td>
+<td>The two sign-in clients</td>
+</tr>
+<tr>
+<td><code>service_secret_&lt;service&gt;</code></td>
+<td>The client <code>stores-&lt;service&gt;</code> for calls between services</td>
+</tr>
+<tr>
+<td><code>data_key</code></td>
+<td>32 random bytes, base64. <strong>The same on both hosts.</strong> Replace it only as described in SECURITY §7</td>
+</tr>
+<tr>
+<td><code>redis_users.acl</code>, <code>redis_url_&lt;service&gt;</code></td>
+<td>This host's own Redis; made on the host, never copied</td>
+</tr>
+</tbody>
+</table>
+<h3 id="14156-backup-and-failure">14.15.6 Backup and failure</h3>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Effect</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Host 2 down</td>
+<td>None for users</td>
+<td>Repair it; start as above</td>
+</tr>
+<tr>
+<td>Host 1 down</td>
+<td>No uploads; events, emails, PDFs and images wait</td>
+<td>Repair it, or start the background processes on host 2 (<code>--profile workers</code>, <code>CLAMD_HOST=clamav</code>). When host 1 is back, stop them on host 2 again</td>
+</tr>
+<tr>
+<td>Broker down</td>
+<td>Events wait in the outboxes; nothing is lost</td>
+<td>Start it again. If its disk is lost, events not yet consumed are lost: create the topics again</td>
+</tr>
+<tr>
+<td>Database down</td>
+<td>The platform is down</td>
+<td>The shared replica set's own procedure</td>
+</tr>
+<tr>
+<td>Sign-in service down</td>
+<td>Signed-in work stops within 15 minutes; sessions survive</td>
+<td>They continue by themselves when it is back</td>
+</tr>
+</tbody>
+</table>
+<p>The backup of the shared database covers data and files. Redis and the broker need none.</p></section>
 <section class="chapter" id="15-testing"><h1 id="15-testing">15. Testing</h1>
 <p>Source: <a href="../TEST_STRATEGY.md">Test Strategy</a>. Covers how "done" and "ready to launch" are proved: test levels, critical cases, generated authorisation tests, performance and resilience, environments and data, CI gates, severity, release criteria and traceability.</p>
 <h2 id="151-purpose">15.1 Purpose</h2>
@@ -7714,6 +8620,50 @@ rs.initiate({
 </tr>
 </tbody>
 </table>
+<h3 id="suite-set-up">Suite set-up</h3>
+<p>The levels above run with the platform's own sign-in (<code>AUTH_MODE=own</code>). The set-up of production, behind the suite's sign-in service, has its own tests, because no test here can use the real shared services:</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Where</th>
+<th>Proves</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Suite mode of each service</td>
+<td>Unit and contract tests next to the code, with a stand-in sign-in service in the test process</td>
+<td>Sign-in, sessions, refresh under a lease, approvals, account changes, mail events. Operations of the other mode answer 404</td>
+</tr>
+<tr>
+<td>Shared state, files in GridFS, schema step, sessions, one broker</td>
+<td><code>tests/integration</code> on real containers</td>
+<td>Two processes agree on a lock or a key; a service without schema rights starts only on a matching schema</td>
+</tr>
+<tr>
+<td>Next MongoDB version</td>
+<td>The same integration tests a second time with <code>ITEST_MONGO_IMAGE=mongo:9.0.9</code> (default: 8.0.30, the version the compose files run)</td>
+<td>The shared database can be upgraded without a change here</td>
+</tr>
+<tr>
+<td>The gateway</td>
+<td><code>deploy/gateway/test.sh</code>: the real nginx configuration in front of stub services</td>
+<td>Session check, header replacement, address lists, start refused on wrong settings</td>
+</tr>
+<tr>
+<td>The whole deployment</td>
+<td><code>tools/suite/run.sh</code>: <code>deploy/compose.suite.yml</code>, unchanged, started twice on one machine as host 1 and host 2, against stand-ins for the database, the broker and the sign-in service</td>
+<td>A session, a file and an idempotency key made on one host work on the other; what still works with host 1 stopped</td>
+</tr>
+<tr>
+<td>Journeys in a browser</td>
+<td><code>tests/e2e-suite</code> (Playwright), run by <code>tools/suite/run.sh ci</code></td>
+<td>SHOP and SIA with the sign-in service's page in between</td>
+</tr>
+</tbody>
+</table>
+<p>The stand-in sign-in service is our reading of the real one. The first test against the real one is still to come and belongs to DR-2 (MIGRATION_PLAN §7).</p>
 <h2 id="154-what-gets-tested-where-critical-areas">15.4 What gets tested where (critical areas)</h2>
 <table>
 <thead>

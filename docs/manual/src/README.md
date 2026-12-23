@@ -13,7 +13,7 @@ The written manual for the CIMH Stores Platform: **SHOP** (customer store), **SI
 | 3 | [Architecture](03-architecture.md) | System context, containers, services, HTTP calls, Kafka, outbox |
 | 4 | [Data](04-data.md) | Where data lives, ownership and access, every collection, relationships, consistency, retention, migration |
 | 5 | [Workflows](05-workflows.md) | Registration, paid and Pro Bono requests, quotes, reservations, stow/pick, downloads |
-| 6 | [Security](06-security.md) | Login and tokens, authorisation, controls, **threat model** (assets, actors, trust boundaries, STRIDE threats T-01–T-41, secrets, privacy, testing, residual risks) |
+| 6 | [Security](06-security.md) | Login and tokens, authorisation, controls, **threat model** (assets, actors, trust boundaries, STRIDE threats T-01–T-45, secrets, privacy, testing, residual risks) |
 | 7 | [Deployment and operations](07-deployment-operations.md) | Machines, Compose, networks, monitoring, releases, backups, transition |
 | 8 | [Technology stack](08-technology-stack.md) | Every tool and framework used, and why |
 | 9 | [Documentation map and glossary](09-documentation-glossary.md) | How the documents relate; terms |
@@ -48,7 +48,7 @@ All diagrams are drawn with **draw.io**. Sources are in [`diagrams/`](diagrams/)
 | 15 | Stock reservation | Ch. 5 |
 | 16 | Stow and pick | Ch. 5 |
 | 17 | Protected file download | Ch. 5 |
-| 18 | Login, refresh and revocation | Ch. 6 |
+| 18 | Own mode: login, refresh and revocation | Ch. 6 |
 | 19 | SHOP navigation map | Ch. 2 |
 | 20 | SIA navigation map | Ch. 2 |
 | 21 | SIA Mobile navigation map | Ch. 2 |
@@ -62,6 +62,8 @@ All diagrams are drawn with **draw.io**. Sources are in [`diagrams/`](diagrams/)
 | 29 | Trust boundaries | Ch. 6 |
 | 30 | Test levels and CI gates | Ch. 15 |
 | 31 | Implementation timeline (Gantt) | Ch. 16 |
+| 32 | Suite mode: sign-in and session check | Ch. 6 |
+| 33 | Suite set-up: two hosts and the shared services | Ch. 3, 7, 14 |
 
 ## Updating this manual
 

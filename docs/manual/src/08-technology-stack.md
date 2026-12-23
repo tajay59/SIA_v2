@@ -19,7 +19,7 @@ Source: [TRD §3](../TRD.md). **Every component uses its latest stable release a
 | QR / barcodes | segno, python-barcode | |
 | Images | Pillow; rembg + onnxruntime-gpu (media-worker only) | Background removal on the GPUs |
 | Passwords | argon2-cffi (Argon2id) | Current best practice |
-| Tokens | PyJWT (EdDSA) | Services can verify tokens with the public key only |
+| Tokens | PyJWT (ES256) | Services can verify tokens with the public key only |
 | Email | aiosmtplib + Jinja2 | CIMH mail server |
 | Tests | pytest, pytest-asyncio, testcontainers, Schemathesis | Real MongoDB/Kafka/Redis in tests; API contract tests |
 | Quality | Ruff, mypy (strict) | |
@@ -69,6 +69,7 @@ Source: [TRD §3](../TRD.md). **Every component uses its latest stable release a
 |---|---|
 | Kubernetes / other orchestrators | Decision: Docker Compose only |
 | S3 / cloud object storage | Decision: local files |
+| Our own sign-in in production | One account for every CIMH application, at the suite's sign-in service (own sign-in stays for development, CI and staging) |
 | Online payments | Business model is quote → accept |
 | FedEx / DHL APIs | Tracking numbers entered by hand |
 | Grafana, Loki, Sentry | Decision: Prometheus + Alertmanager only |
