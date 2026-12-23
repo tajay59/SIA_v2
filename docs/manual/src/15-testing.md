@@ -43,6 +43,23 @@ Agrees **how "done" and "ready to launch" are proved**: which kinds of test exis
 | **Migration** | Mapping, verification, timing | `migrate --dry-run/--verify` | DR-1, DR-2, DR-3 | MIGRATION_PLAN §6 all green |
 | **UAT** | Staff and admins run real tasks; **customer journeys are played by CIMH staff using test customer accounts** (no external organisations) | Scripted scenarios on staging | Before go-live | Sign-off by the product owner |
 
+### Suite set-up
+
+The levels above run with the platform's own sign-in (`AUTH_MODE=own`). The set-up of production, behind the suite's sign-in service, has its own tests, because no test here can use the real shared services:
+
+| What | Where | Proves |
+|---|---|---|
+| Suite mode of each service | Unit and contract tests next to the code, with a stand-in sign-in service in the test process | Sign-in, sessions, refresh under a lease, approvals, account changes, mail events. Operations of the other mode answer 404 |
+| Who may call what | The authorisation matrix (`tests/authz/matrix.yaml`), checked in both modes | Each role gets the answer in the list; an operation that does not exist in a mode answers 404 to everybody |
+| Shared state, files in GridFS, schema step, sessions, one broker | `tests/integration` on real containers | Two processes agree on a lock or a key; a service without schema rights starts only on a matching schema |
+| Next MongoDB version | The same integration tests a second time with `ITEST_MONGO_IMAGE=mongo:9.0.9` (default: 8.0.30, the version the compose files run) | The shared database can be upgraded without a change here |
+| The gateway | `deploy/gateway/test.sh`: the real nginx configuration in front of stub services, one port each | Every API path reaches its own service, session check, header replacement, address lists, start refused on wrong settings |
+| The whole deployment | `tools/suite/run.sh`: `deploy/compose.suite.yml`, unchanged, started twice on one machine as host 1 and host 2, against stand-ins for the database, the broker and the sign-in service | A session, a file and an idempotency key made on one host work on the other; what still works with host 1 stopped |
+| Journeys in a browser | `tests/e2e-suite` (Playwright), run by `tools/suite/run.sh ci` | SHOP and SIA with the sign-in service's page in between |
+| SIA Mobile's sign-in | `tools/suite/mobile_journey.py`, run by `tools/suite/run.sh` | The app's part played over HTTP: PKCE, the one-time code, the handle, signing out |
+
+The stand-in sign-in service is our reading of the real one. The first test against the real one is still to come and belongs to DR-2 (MIGRATION_PLAN §7).
+
 ## 15.4 What gets tested where (critical areas)
 
 | Area | Key cases |

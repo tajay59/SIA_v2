@@ -6,7 +6,7 @@ Source: [Infrastructure and Environment Plan](../INFRASTRUCTURE.md). Machines, V
 
 ## 14.1 Purpose
 
-Specifies the **machines, networks, containers and environments** the platform runs on, so DevOps can build, rebuild and scale it the same way every time. Everything here lives as code in `deploy/` (Compose files, configs, scripts); this document explains it.
+Specifies the **machines, networks, containers and environments** the platform runs on, so DevOps can build, rebuild and scale it the same way every time. Everything here lives as code in `deploy/` (Compose files, configs, scripts); this document explains it. Everything up to 14.14 describes the stand-alone stack; **production moves to the suite set-up in 14.15**, which is not deployed yet.
 
 ## 14.2 Machines
 
@@ -173,7 +173,7 @@ rs.initiate({
 
 | Kind | Mechanism |
 |---|---|
-| Secrets (passwords, keys, tokens) | Docker **secrets** (files under `deploy/secrets/`, `0400`, owned by root), mounted at `/run/secrets/*`; services read `*_FILE` env vars |
+| Secrets (passwords, keys, tokens; suite set-up: §14.15.5) | Docker **secrets** (files under `deploy/secrets/`, `0400`, owned by root), mounted at `/run/secrets/*`; services read `*_FILE` env vars |
 | Non-secret config | `deploy/env/<env>.env` committed (URLs, feature flags, limits) |
 | Source of record | CIMH password manager (vault entry per secret), restored by `bootstrap` |
 | Rotation | `deploy/scripts/rotate-secret.sh <name>` (writes new secret, rolling restart, verifies health); schedule in SECURITY §7 |
@@ -277,3 +277,116 @@ Everything in §4–§7 and §10 steps 4–9 exists as code in `deploy/`; only t
 **Rehearsal.** `tools/infra/rehearsal/run.sh` runs §10 steps 4–9 on one Docker host with the real files (`extends` from `compose.prod.yml`) and checks 26 assertions: 1 primary + 2 secondaries, failover to a Pi and fail-back to sia-host (priority 10), TLS required, per-service Mongo/Redis/Kafka permissions (allowed and denied), identity-svc → outbox relay → Kafka over SASL_SSL, backup from a secondary and a verified restore. CI runs it on every push to `main` (job `rehearsal`).
 
 **MongoDB and the Linux kernel.** MongoDB 8.0.21–8.0.29 refuses to start on kernel 6.19+ (tcmalloc/rseq, SERVER-121912/SERVER-125742); 8.0.0–8.0.20 crashes there. All images are pinned to **mongo 8.0.30**, which runs on kernel ≤ 6.18 or ≥ 7.0.14 (not 6.19–7.0.13). Host OS kernels must be in those ranges; check before every kernel upgrade (bootstrap pins the kernel package).
+
+## 14.15 Suite set-up: two hosts and shared services
+
+**Built, not deployed yet.** The rest of this chapter describes the stand-alone stack (`compose.prod.yml` and the two Pis): one host that runs everything itself. It stays in the repository, and CI rehearses it. Production moves to the set-up in this section ([ADR-0018](../adr/0018-production-on-the-suites-shared-infrastructure.md)): the platform is one application of the suite, on two hosts behind a load balancer, with the suite's sign-in service, database, broker and mail service.
+
+![Suite set-up](images/33-suite-deployment.svg)
+
+The modes of the services are set per environment (TAD §3.1). `compose.prod.yml` does not choose `AUTH_MODE`, so its services refuse to start until its environment file names one.
+
+### 14.15.1 Files
+
+| File | What it is |
+|---|---|
+| `deploy/compose.suite.yml` | The whole deployment, for both hosts. The modes are fixed in it: `AUTH_MODE=suite`, `MONGO_SCHEMA=external`, `SHARED_STATE=mongo`, `FILE_STORE=gridfs`, `NOTIFY_MODE=suite` |
+| `deploy/env/suite.example.env` | Every setting with an example value and a comment. Copy it outside the repository, fill it in per host. A setting without a default stops Compose with a message that names it |
+| `deploy/gateway/` | The gateway image: both web apps, routing, the session check. Its README lists the `GATEWAY_*` settings |
+| `deploy/redis/redis.suite.conf` | Redis for caches only |
+| `deploy/mongo/roles.js` | Users and roles for the shared database, `svc_schema` included |
+
+### 14.15.2 What runs where
+
+| Container | Host 1 | Host 2 | Memory limit each |
+|---|---|---|---|
+| gateway | ✓ | ✓ | 64 MB |
+| redis | ✓ | ✓ | 96 MB |
+| identity-svc | ✓ | ✓ | 224 MB |
+| catalog-svc | ✓ | ✓ | 192 MB |
+| catalog-push | ✓ | ✓ | 128 MB |
+| inventory-svc, order-svc, document-svc | ✓ | ✓ | 160 MB |
+| outbox-relay-identity | ✓ | – | 96 MB |
+| outbox-relay-catalog, -inventory, -order | ✓ | – | 80 MB |
+| identity-jobs | ✓ | – | 96 MB |
+| identity-audit-consumer, identity-account-events, document-consumer | ✓ | – | 128 MB |
+| catalog-consumer, inventory-consumer, order-consumer | ✓ | – | 112 MB |
+| order-jobs | ✓ | – | 80 MB |
+| notification-consumer | ✓ | – | 96 MB |
+| media-worker (CPU) | ✓ | – | 320 MB |
+| clamav | ✓ | – | 1,536 MB |
+| **Total** | **≈ 4.3 GB** | **≈ 1.2 GB** | |
+
+Each API service runs one worker process per host. The schema step (256 MB) runs only during a deployment. Prometheus and Alertmanager are not part of this file: the suite's monitoring reads the metrics from the gateway.
+
+**Host 2 depends on host 1 for one thing:** the virus scanner. While host 1 is down, uploads are refused, and events, emails, PDFs and image processing wait. Everything else works. document-svc is therefore checked for "alive" and not for "ready", so that downloads keep working.
+
+### 14.15.3 Network
+
+| Port on the host's own address | Who may connect | Purpose |
+|---|---|---|
+| 8101 | Load balancer | SHOP, plain HTTP (the load balancer ends TLS) |
+| 8103 | Load balancer | SIA, plain HTTP |
+| 9201 | Monitoring (`METRICS_ALLOW`; empty = nobody) | `/metrics/<service>` |
+| 3310, host 1 only | Host 2 | ClamAV. It has no sign-in: **the host firewall must close it to everyone else** |
+
+The sign-in service's logout call also arrives on 8101 or 8103, and only the addresses in `BACKCHANNEL_ALLOW` are let through. If it calls the hosts directly, the host firewall must admit it too.
+
+Outbound: the shared database, the broker, the sign-in service, and the internet for virus signatures. The load balancer checks `GET /health` on 8101 and 8103. It answers from identity-svc's readiness, so a host that cannot check sessions leaves the pool.
+
+### 14.15.4 Deploying
+
+Once, before the first start: the database users and roles (`deploy/mongo/roles.js`), the broker's topics, users and access rules (`deploy/kafka/`, with one copy per topic), the platform's clients at the sign-in service, and the secret files. After an update that changes `roles.js`, apply it **before** starting the new build.
+
+```bash
+cd deploy; C="docker compose --env-file <settings> -f compose.suite.yml"
+# 1. Schema step: once per deployment, on one host
+for s in identity catalog inventory order document; do $C --profile schema run --rm "stores-schema-$s"; done
+# 2. Host 1: everything
+$C --profile workers up -d --wait
+# 3. Host 2: gateway and services
+$C up -d --wait
+```
+
+A service whose code does not match the schema refuses to start and names the difference. Then run step 1 with the same images.
+
+The web apps are part of the gateway image, and their sign-in mode is fixed when the image is built (`AUTH_MODE=suite`). The gateway refuses to start if its setting says otherwise. The addresses of the sign-in service's pages and of SHOP are settings, not part of the image.
+
+### 14.15.5 Settings and secrets
+
+| Setting | Meaning |
+|---|---|
+| `HOST_ADDRESS` | This host's own address; the ports are opened on it only |
+| `CLAMD_HOST` | `clamav` on host 1, host 1's address on host 2 |
+| `STORES_IMAGE_*` | The images, by digest |
+| `APP_ORIGIN_SHOP`, `APP_ORIGIN_SIA` | Public addresses, exactly as the browser shows them |
+| `MOBILE_APP_LINK`, `APP_LINKS_DIR` | SIA Mobile's way back into the app, and the folder with `assetlinks.json`. Without the first, phones cannot sign in |
+| `JWT_ISSUER`, `OIDC_DISCOVERY_URL`, `OIDC_TOKEN_URL`, `JWKS_URL`, `SERVICE_TOKEN_URL`, `SUITE_API_URL` | The sign-in service. All but the first take several addresses, tried in order |
+| `ACCOUNT_URL`, `ACCOUNT_ADMIN_URL` | Its profile page and administration page, for links in the apps |
+| `KAFKA_BOOTSTRAP`, `ACCOUNT_EVENTS_TOPIC` | The broker, and the topic in which the sign-in service reports account changes |
+| `TRUSTED_PROXIES`, `BACKCHANNEL_ALLOW`, `METRICS_ALLOW` | Who may name the client's address, who may call the logout path, who may read metrics |
+| `SIGNIN_RATE` | Sign-ins started per client address, 30 a minute if unset. People behind one shared address share it |
+
+**Secrets** are files in `SECRETS_DIR`, readable by uid 10001 (`redis_users.acl` by uid 999):
+
+| Files | Content |
+|---|---|
+| `ca.pem` | The certificate authority of the database and the broker |
+| `mongo_url_<service>`, `mongo_url_schema` | One connection string per database user |
+| `kafka_<name>` | Passwords of the broker users `stores-<name>` |
+| `oidc_client_secret_shop`, `oidc_client_secret_sia` | The two sign-in clients |
+| `service_secret_<service>` | The client `stores-<service>` for calls between services |
+| `data_key` | 32 random bytes, base64. **The same on both hosts.** Replace it only as described in SECURITY §7 |
+| `redis_users.acl`, `redis_url_<service>` | This host's own Redis; made on the host, never copied |
+
+### 14.15.6 Backup and failure
+
+| Event | Effect | What to do |
+|---|---|---|
+| Host 2 down | None for users | Repair it; start as above |
+| Host 1 down | No uploads; events, emails, PDFs and images wait | Repair it, or start the background processes on host 2 (`--profile workers`, `CLAMD_HOST=clamav`). When host 1 is back, stop them on host 2 again. Not tried yet: rehearse it before production |
+| Broker down | Events wait in the outboxes; nothing is lost | Start it again. If its disk is lost, events not yet consumed are lost: create the topics again |
+| Database down | The platform is down | The shared replica set's own procedure |
+| Sign-in service down | Signed-in work stops within 15 minutes; sessions survive | They continue by themselves when it is back |
+
+The backup of the shared database covers data and files. Redis and the broker need none.

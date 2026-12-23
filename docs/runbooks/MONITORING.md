@@ -4,6 +4,8 @@ For: whoever receives the alert emails. Stack: Prometheus + Alertmanager only (T
 
 Alerts go to `ALERT_EMAIL_TO` (Gmail SMTP). Critical alerts repeat every hour, warnings every 4 hours, until they clear.
 
+**In the suite set-up** (not deployed yet) the suite's own Prometheus reads each service at `http://<host>:9201/metrics/<service>` through the gateway. The alerts about our replica set, Kafka cluster, Redis exporter, certificates and Pis do not apply. `FailedLoginsHigh`, `AdminLockedOut`, `AdminLoginNewIp` and `RefreshTokenReuse` cannot fire: the sign-in service sees those events, not identity-svc. Watch instead: the gateway's `/health` on both hosts, 503 answers with `SESSION_UNAVAILABLE` (the sign-in service is not reachable), and the outbox metrics (the broker is down, or host 1 is).
+
 ## What is scraped
 
 | Job | Target | Gives |

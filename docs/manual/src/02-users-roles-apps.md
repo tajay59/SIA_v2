@@ -33,6 +33,12 @@ Notes:
 
 When approving, the admin links the account to an **organisation** (picking an existing one or creating a new one), because users type their organisation's name in free text. Rejected and expired accounts are deleted after 90 days.
 
+**With the suite's sign-in service** (production, built but not deployed yet) the account itself lives there:
+- People sign up, set their password and use their second factor on the CIMH sign-in page, with one account for every CIMH application.
+- **Every** sign-up waits for a Stores admin, `@cimh.edu.bb` addresses included. The admin decides in SIA, one at a time, and gives an organisation and the role customer or staff.
+- Here an account is only `ACTIVE` or `SUSPENDED`. Roles, suspension and organisations are managed at the sign-in service.
+- Someone who works in SIA and also orders in SHOP needs a role for each.
+
 ## 2.3 SHOP (customer store)
 
 ![SHOP navigation map](images/19-shop-sitemap.svg)
@@ -44,7 +50,7 @@ When approving, the admin links the account to an **organisation** (picking an e
 | Pro Bono items | Separate section of free items; maximum quantity per request shown on each item |
 | Cart | Saved across devices; every quote is in **BBD**; submit. A cart with both paid and Pro Bono items becomes **two requests** |
 | My requests | Own and organisation requests; filter by status, year and requester; timeline; the quote (every item with its source and price, estimated shipping, total; the supplier and CIMH quote files); **view and sign, or cancel**; documents; carrier + tracking link |
-| Account | Sign up → verify → awaiting approval → login; password reset; profile, saved addresses |
+| Account | Sign up → verify → awaiting approval → login; password reset; profile, saved addresses (with the suite's sign-in service: one Sign in button, see [Chapter 11.1](11-app-flows.md#111-global-behaviour-all-apps)) |
 
 ## 2.4 SIA (staff web app)
 
@@ -64,7 +70,7 @@ When approving, the admin links the account to an **organisation** (picking an e
 
 | Area | Features |
 |---|---|
-| Login | Staff only; tokens kept in Android Keystore-encrypted storage |
+| Login | Staff only; tokens kept in Android Keystore-encrypted storage. With the suite's sign-in service: through the phone's browser, once a week |
 | Lookup | Scan a shelf or product; paged results; product detail with locations |
 | Stow / Pick | Scan shelf → scan units; pick with a reason |
 | Orders | Approved requests; pick by scanning (units must be reserved for that request); record carrier + tracking |

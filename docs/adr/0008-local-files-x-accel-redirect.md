@@ -1,6 +1,6 @@
 # ADR-0008: Local file volume and nginx X-Accel-Redirect; no object storage
 
-- Status: Accepted (2026-11-06)
+- Status: Accepted (2026-11-06); amended by ADR-0018: production keeps files in GridFS, so that two hosts can serve them
 - Related: TAD §7.5, INFRASTRUCTURE, ADR-0009
 
 ## Context

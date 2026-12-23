@@ -33,7 +33,7 @@ The full list of 32 documents, covering before, during and after the build, is i
 | 0004 | Replica set: host primary + 2 Pi 5 secondaries | Accepted |
 | 0005 | Kafka for events; HTTP only for immediate questions | Accepted |
 | 0006 | Outbox saved on the changed document + change-stream relay | Accepted |
-| 0007 | EdDSA tokens, JWKS, Redis revocation | Accepted |
+| 0007 | ES256 tokens, JWKS, Redis revocation (own mode) | Accepted (amended 2026-12-23) |
 | 0008 | Local file volume + X-Accel-Redirect | Accepted |
 | 0009 | Docker Compose only | Accepted |
 | 0010 | Vue 3 + TS + Vuetify 4 + file-based routing + Zod 4 | Accepted |
@@ -42,6 +42,9 @@ The full list of 32 documents, covering before, during and after the build, is i
 | 0013 | Single application host | Accepted |
 | 0014 | Carts stored in `orders` (`status: CART`) | Accepted (implemented P5) |
 | 0015 | Quote → view and sign replaces online payment | Accepted (amended 2026-11-17) |
+| 0016 | Server push over a WebSocket from `catalog-push` | Accepted |
+| 0017 | Sign-in through the suite's sign-in service; identity-svc keeps the sessions | Accepted; built, not deployed |
+| 0018 | Production on two hosts with the suite's shared database, broker and mail service | Accepted; built, not deployed |
 
 ## 9.3 Glossary
 
@@ -54,15 +57,19 @@ The full list of 32 documents, covering before, during and after the build, is i
 | **Circuit breaker** | Stops calling a failing service for a short time so failures don't cascade |
 | **Consumer group** | Set of replicas of one service that share a Kafka topic's partitions |
 | **DLQ** | Dead-letter queue: where messages go after all retries fail |
-| **EdDSA / Ed25519** | Signature algorithm used for tokens |
+| **ES256** | Signature algorithm used for tokens (ECDSA on the curve P-256) |
 | **Idempotent** | Safe to apply more than once with the same result |
 | **IDOR** | Insecure Direct Object Reference: reading someone else's data by changing an id |
 | **JWKS** | JSON Web Key Set: public keys used to verify tokens |
 | **KRaft** | Kafka's built-in cluster coordination (no ZooKeeper) |
+| **Own mode / suite mode** | Who signs people in: identity-svc itself, or the suite's sign-in service |
 | **Pro Bono** | Pro Bono item: free item from CIMH stock; no quote |
 | **Outbox** | Events saved with the state change, then published by a relay |
 | **Primary / secondary** | The MongoDB member that accepts writes / members that keep copies |
 | **RPO / RTO** | Maximum data loss / maximum time to restore |
 | **Cut-over** | The single maintenance window in which production data moves from legacy to v2 and traffic switches |
+| **Session handle** | Random value a browser or phone holds instead of a token in suite mode |
+| **Sign-in service** | The suite's service that signs people in for every CIMH application (OpenID Connect) |
+| **Suite** | CIMH's applications together, with the infrastructure they share |
 | **TTL index** | MongoDB index that deletes documents automatically after a time |
 | **X-Accel-Redirect** | nginx header that serves an internal file after the app approves it |
