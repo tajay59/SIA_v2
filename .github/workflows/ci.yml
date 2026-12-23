@@ -58,6 +58,11 @@ jobs:
           pip install -e packages/py-common -e services/hello-svc -e services/identity-svc -e services/catalog-svc -e services/media-worker -e services/inventory-svc -e services/order-svc -e services/document-svc -e services/notification-svc -r requirements-dev.txt
           # Real Mongo replica set, Redis and Kafka in containers (tests/integration).
           pytest -m integration --no-cov
+      # The same tests on the next MongoDB major version. A second step, not a matrix: that would rename this
+      # job, and its name is a required check.
+      - name: The same tests on MongoDB 9.0
+        env: { ITEST_MONGO_IMAGE: "mongo:9.0.9" }
+        run: pytest -m integration --no-cov
 
   web:
     name: web (lint, types, unit)

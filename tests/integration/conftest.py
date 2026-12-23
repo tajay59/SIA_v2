@@ -4,11 +4,16 @@
 
 One set of containers per session. Kafka runs single-node KRaft on a fixed host port so the advertised
 listener is reachable from the test process.
+
+`ITEST_MONGO_IMAGE` picks another MongoDB image (default: the version the compose files run). CI runs the whole
+suite on that one and on the next major version. A wait loop here must use a command that needs no login on any
+of them (`ping`, `hello`; not `buildInfo`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 import time
 from collections.abc import Callable, Iterator
@@ -19,6 +24,7 @@ import pytest
 pytest.importorskip("testcontainers")
 from testcontainers.core.container import DockerContainer
 
+MONGO_IMAGE = os.environ.get("ITEST_MONGO_IMAGE") or "mongo:8.0.30"
 TOPICS = [
     "identity.user.events",
     "audit.events",
@@ -63,7 +69,7 @@ def _free_port() -> int:
 def _mongo() -> tuple[DockerContainer, str]:
     from pymongo import MongoClient
 
-    c = DockerContainer("mongo:8.0.30").with_command("--replSet rs0 --bind_ip_all").with_exposed_ports(27017)
+    c = DockerContainer(MONGO_IMAGE).with_command("--replSet rs0 --bind_ip_all").with_exposed_ports(27017)
     c.start()
     url = f"mongodb://{c.get_container_host_ip()}:{c.get_exposed_port(27017)}/?directConnection=true"
     client: MongoClient[dict[str, object]] = MongoClient(url, serverSelectionTimeoutMS=2000)
