@@ -151,15 +151,15 @@ def _relayed(r: httpx.Response) -> ProblemError:
 
 
 class KafkaPublisher:
-    def __init__(self, bootstrap: str, security: dict[str, Any]) -> None:
-        self.bootstrap, self.security = bootstrap, security
+    def __init__(self, bootstrap: str, security: dict[str, Any], *, idempotent: bool = True) -> None:
+        self.bootstrap, self.security, self.idempotent = bootstrap, security, idempotent
         self._producer: Any = None
 
     async def start(self) -> None:
         from aiokafka import AIOKafkaProducer
 
         self._producer = AIOKafkaProducer(
-            bootstrap_servers=self.bootstrap, acks="all", enable_idempotence=True, **self.security
+            bootstrap_servers=self.bootstrap, acks="all", enable_idempotence=self.idempotent, **self.security
         )
         await self._producer.start()
 

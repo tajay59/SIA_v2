@@ -69,7 +69,7 @@ def make_handler(service: DocumentService) -> Any:
 
 async def main() -> None:
 
-    from cimh_common.consume_loop import kafka_security, run_service_consumer
+    from cimh_common.consume_loop import kafka_security, producer_options, run_service_consumer
     from cimh_common.consumer import IdempotentConsumer
     from cimh_common.logging import configure_logging
     from cimh_common.settings import env_secret
@@ -83,7 +83,8 @@ async def main() -> None:
     redis: Any = redis_client(env_secret("REDIS_URL"))
     security = kafka_security(dict(os.environ))
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
-    publisher = KafkaPublisher(bootstrap, security)
+    idempotent = producer_options(os.environ, idempotent=True)["enable_idempotence"]
+    publisher = KafkaPublisher(bootstrap, security, idempotent=idempotent)
     await publisher.start()
     tokens = tokens_from_env("document")
     if not (s.identity_url and s.order_url and tokens):

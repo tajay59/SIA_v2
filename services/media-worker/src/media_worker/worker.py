@@ -133,7 +133,7 @@ class MediaWorker:
 async def main() -> None:
     from aiokafka import AIOKafkaProducer
 
-    from cimh_common.consume_loop import kafka_security, run_service_consumer
+    from cimh_common.consume_loop import kafka_security, producer_options, run_service_consumer
     from cimh_common.consumer import IdempotentConsumer
     from cimh_common.logging import configure_logging
     from cimh_common.settings import env_secret
@@ -144,7 +144,9 @@ async def main() -> None:
     redis: Any = redis_client(env_secret("REDIS_URL"))
     security = kafka_security(dict(os.environ))
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
-    producer = AIOKafkaProducer(bootstrap_servers=bootstrap, acks="all", **security)
+    producer = AIOKafkaProducer(
+        bootstrap_servers=bootstrap, **producer_options(os.environ, idempotent=False), **security
+    )
     await producer.start()
     remover = rembg_remover() if os.environ.get("REMBG_ENABLED", "false").lower() == "true" else None
     log.info("media-worker ready", extra={"backgroundRemoval": remover is not None})

@@ -52,9 +52,10 @@ def build_app(
     if publisher is None:
         if not s.kafka_bootstrap:
             raise RuntimeError("KAFKA_BOOTSTRAP is required (document.events)")
-        from cimh_common.consume_loop import kafka_security
+        from cimh_common.consume_loop import kafka_security, producer_options
 
-        kafka = KafkaPublisher(s.kafka_bootstrap, kafka_security(dict(os.environ)))
+        idempotent = producer_options(os.environ, idempotent=True)["enable_idempotence"]
+        kafka = KafkaPublisher(s.kafka_bootstrap, kafka_security(dict(os.environ)), idempotent=idempotent)
         publisher = kafka
     if scanner is None:
         scanner = ClamdScanner(s.clamd_host, s.clamd_port) if s.scan_enabled else NoScanner()
