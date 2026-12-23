@@ -486,3 +486,68 @@ def test_the_mobile_journey_passes(suite: Suite, capsys: pytest.CaptureFixture[s
 def test_the_mobile_journey_fails_loudly(suite: Suite, capsys: pytest.CaptureFixture[str]) -> None:
     assert Journey(phone(suite), SIA, ISSUER, "client").run() == 1
     assert "FAIL  it carries a code: access_denied" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------------- what the browser journeys ask
+
+
+CUSTOMER = {"stores": ["client"]}
+
+
+def new_person(suite: Suite, email: str, **more: Any) -> str:
+    r = suite.site.post("/test/people", json={"name": "Same Name", "email": email, **more})
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+def test_two_people_and_two_sign_ups_may_share_a_name(suite: Suite) -> None:
+    ids = {new_person(suite, f"{n}@example.org", roles=CUSTOMER) for n in "ab"}
+    for n in "cd":
+        r = suite.site.post("/test/registrations", json={"name": "Same Name", "email": f"{n}@example.net"})
+        assert r.status_code == 201, r.text
+        ids.add(r.json()["id"])
+    assert len(ids) == 4
+
+
+def test_roles_that_are_unknown_or_missing(suite: Suite) -> None:
+    unknown = new_person(suite, "u@example.org", roles={"stores": ["visitor"], "sia": ["visitor"]})
+    assert suite.sign_in("sia", unknown)[1].endswith("/login?error=no_access")
+    nothing = new_person(suite, "n@example.org", roles={})
+    assert suite.sign_in("shop", nothing)[1].endswith("/login?error=access_denied")
+
+
+def test_the_details_given_for_a_person_reach_their_profile(suite: Suite) -> None:
+    given = {"department": "Forecasting", "phone": "+1 246 555 0100", "country": "BB"}
+    who = new_person(suite, "p@example.org", roles=CUSTOMER, organisation="Example Met Office", **given)
+    browser, _ = suite.sign_in("shop", who)
+    me = browser.get(f"{API}/me", headers=suite.bearer(browser, "shop")).json()
+    assert {k: me[k] for k in given} == given
+    assert (me["firstname"], me["organisationName"]) == ("Same", "Example Met Office")
+
+
+def test_a_sign_up_stays_on_the_page_and_out_of_the_apps(suite: Suite) -> None:
+    body = {"name": "Toni Waiting", "email": "t@example.net", "app": "stores", "organisation": "", "country": "BB"}
+    r = suite.site.post("/test/registrations", json=body)
+    assert r.status_code == 201, r.text
+    who = r.json()["id"]
+
+    def refused() -> None:
+        assert f'name="person" value="{who}"' in suite.site.get("/authorize", params=query()).text
+        assert suite.sign_in("shop", who)[1].endswith("/login?error=access_denied")
+
+    refused()
+    browser, _ = suite.sign_in("sia", "admin")
+    auth = suite.bearer(browser, "sia")
+    reason = {"reason": "Not a member organisation"}
+    assert browser.post(f"{API}/admin/registrations/{who}/reject", json=reason, headers=auth).status_code == 200
+    refused()
+
+
+@pytest.mark.parametrize("control", ["logout", "disable"])
+def test_controls_with_an_empty_body_end_the_session_and_say_so(suite: Suite, control: str) -> None:
+    who = new_person(suite, "e@example.org", roles=CUSTOMER)
+    browser, _ = suite.sign_in("shop", who)
+    r = suite.site.post(f"/test/people/{who}/{control}", json={}).json()
+    assert r["backchannel"][-1]["status"] == 200
+    assert control == "disable" or r["ended"] == 1
+    assert suite.check(browser, "shop").status_code == 401
