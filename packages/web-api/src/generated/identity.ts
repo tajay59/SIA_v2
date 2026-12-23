@@ -319,6 +319,10 @@ export interface paths {
          *     application knows, or an erased account), `account_conflict` (another directory entry holds the email
          *     address), `unavailable` (the sign-in service did not answer), `signin_failed` (anything else).
          *     A request whose state is unknown, used, expired or from another browser is answered 400.
+         *
+         *     A sign-in that SIA Mobile started (`/auth/mobile/start`) sets no cookie: the browser is sent to the
+         *     app's own link (`MOBILE_APP_LINK`, a setting) with `state` = what the app sent and either `code`, a
+         *     one-time code for `/auth/mobile/exchange`, or `error` with one of the codes above.
          */
         get: {
             parameters: {
@@ -334,7 +338,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Into the app (signed in), or to the app's `/login?error=<code>` */
+                /** @description Into the app (signed in), to the app's `/login?error=<code>`, or to SIA Mobile's link */
                 302: {
                     headers: {
                         Location?: string;
@@ -356,6 +360,172 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mobile/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * SIA Mobile starts a sign-in (opened in the phone's browser, not an API call)
+         * @description As `GET /auth/login?app=sia`, for the Android app: the person signs in at the suite's sign-in service in
+         *     the system browser, and `/auth/callback` returns to the app's own link with a one-time code. The app
+         *     gives the S256 challenge of a PKCE verifier it keeps (RFC 7636) and a random `state` that comes back
+         *     unchanged. Where the browser returns to is a setting (`MOBILE_APP_LINK`), never part of the request;
+         *     without that setting every `/auth/mobile/` operation answers 404. Rate limited like the sign-in.
+         */
+        get: {
+            parameters: {
+                query: {
+                    code_challenge: string;
+                    code_challenge_method: "S256";
+                    state: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description To the sign-in service */
+                302: {
+                    headers: {
+                        Location?: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["NotFound"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mobile/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SIA Mobile trades its one-time code for a session handle
+         * @description The code lives 60 seconds and works once; it is bound to the challenge given at the start, and a wrong
+         *     verifier uses it up. The handle is sent as `Authorization: Bearer` on every API call; the gateway
+         *     replaces it with the access token. It is not a token, and it works only as Bearer and only for SIA (the
+         *     handle in a browser's cookie does not work as Bearer). It lasts just under 7 days from the sign-in
+         *     whatever the use, and there is no refresh: a 401 means sign in again. Rate limited like the sign-in.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        code: string;
+                        codeVerifier: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Signed in */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            sessionHandle: string;
+                            expiresAt: components["schemas"]["Timestamp"];
+                        };
+                    };
+                };
+                /** @description SIGNIN_FAILED: unknown, used or expired code, or a wrong verifier (not said which) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["Unprocessable"];
+                429: components["responses"]["TooManyRequests"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mobile/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SIA Mobile signs out
+         * @description Ends the phone's session. The handle is in the body because the gateway drops `Authorization` on every
+         *     `/auth/` route. Answers 200 whether or not there was such a session. The app then opens `redirectTo`, the
+         *     sign-in service's own sign-out page, in the browser, so that the next person on the phone is asked who
+         *     they are.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        sessionHandle: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Signed out here; open `redirectTo` in the browser */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uri */
+                            redirectTo: string;
+                        };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["Unprocessable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2133,7 +2303,8 @@ export interface paths {
          *       token is still valid it is returned instead.
          *
          *     A session handle sent as `Authorization: Bearer` is a native app's (no cookie, so no Origin or CSRF
-         *     check); only sessions created for such a client answer to it.
+         *     check); only sessions created for such a client (`/auth/mobile/exchange`) answer to it, and such a
+         *     handle does not work in a cookie.
          */
         get: {
             parameters: {
