@@ -343,7 +343,7 @@ class Directory:
 
     The entry's id is the sign-in service's `sub`; the organisation's id is its `org_id`. Name, email, role and
     organisation come from the sign-in service at every sign-in; everything else on the entry (addresses,
-    department, defaults) is this application's own and is never touched here.
+    defaults) is this application's own and is never touched here.
     """
 
     def __init__(self, db: Any) -> None:

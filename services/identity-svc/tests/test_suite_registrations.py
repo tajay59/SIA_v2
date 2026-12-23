@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -352,8 +353,8 @@ def test_each_decision_is_audited_with_ids_only(desk: Desk) -> None:
 
 def test_the_client_uses_the_mirrored_contract() -> None:
     assert CONTRACT["scope"] == REGISTRATIONS_APPROVE
-    assert {a: sorted(CONTRACT["roles"][a]) for a in APPS} == {
-        a: sorted({n for given in ROLES.values() for n in given.get(a, ())}) for a in APPS
+    assert {a: sorted(CONTRACT["roles"][a]) for a in APPS.values()} == {
+        a: sorted({n for given in ROLES.values() for n in given.get(a, ())}) for a in APPS.values()
     }
     assert "sia_admin" not in str(ROLES)
     reason = SPEC["components"]["schemas"]["ReasonBody"]["properties"]["reason"]
@@ -363,7 +364,6 @@ def test_the_client_uses_the_mirrored_contract() -> None:
 
     source = inspect.getsource(registrations.registration_view)
     fields = set(CONTRACT["list"]["registration"])
-    assert {f for f in fields if f'"{f}"' in source} == fields
-    assert source.count('r.get("') + source.count('r["') == len(fields) + 1  # signup_client is read twice
+    assert set(re.findall(r'\br(?:\.get\(|\[)"(\w+)"', source)) == fields
     assert set(inspect.signature(SuiteApi.approve).parameters) >= {"approver", "roles", "org_id", "new_org"}
     assert SPEC["servers"][0]["url"] == BASE
