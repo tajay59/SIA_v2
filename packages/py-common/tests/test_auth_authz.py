@@ -168,6 +168,17 @@ def test_cookie_auth_requires_csrf_on_writes(verifier: TokenVerifier, keys: Keys
     assert client.post("/me", headers={"X-CSRF-Token": "abc"}).status_code == 200
 
 
+def test_suite_mode_reads_no_token_cookie(verifier: TokenVerifier, keys: Keys, monkeypatch: pytest.MonkeyPatch) -> None:
+    # There the gateway sends the header; a cookie of that name is somebody else's, even with a valid token in it.
+    monkeypatch.setenv("AUTH_MODE", "suite")
+    client = make_client(verifier)
+    client.cookies.set("access_token", keys.token())
+    client.cookies.set("csrf_token", "abc")
+    assert client.get("/me").status_code == 401
+    assert client.post("/me", headers={"X-CSRF-Token": "abc"}).status_code == 401
+    assert client.get("/me", headers={"Authorization": f"Bearer {keys.token()}"}).status_code == 200
+
+
 def _raw_cookies(*pairs: tuple[str, str]) -> dict[str, str]:
     """A Cookie header with repeated names, as a browser sends it (httpx's jar would merge them)."""
     return {"cookie": "; ".join(f"{k}={v}" for k, v in pairs)}

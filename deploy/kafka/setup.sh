@@ -8,7 +8,10 @@
 #        Kafka 3.0 and later no longer need (a producer with Write on a topic may be idempotent)
 #        ACCOUNT_EVENTS_TOPIC (unset): the sign-in service's audit topic, when it is on this cluster;
 #        identity may then read it (AUTH_MODE=suite, identity_svc.account_events)
+#        USER_PREFIX (unset): put in front of every user and group name (e.g. stores- on a shared broker, with
+#        the services' KAFKA_GROUP_PREFIX the same); the password files keep their names (kafka_<service>)
 set -euo pipefail
+X=${USER_PREFIX:-}
 B=${BOOTSTRAP:-kafka1:9094,kafka2:9094,kafka3:9094}
 S=${SECRETS_DIR:-/run/secrets}
 BIN=/opt/kafka/bin
@@ -29,7 +32,7 @@ done
 USERS="admin identity catalog inventory order document notification media relay exporter"
 for u in $USERS; do
   $BIN/kafka-configs.sh --bootstrap-server "$B" --command-config "$CFG" --alter --entity-type users \
-    --entity-name "$u" --add-config "SCRAM-SHA-512=[password=$(cat "$S/kafka_$u")]" >/dev/null
+    --entity-name "$X$u" --add-config "SCRAM-SHA-512=[password=$(cat "$S/kafka_$u")]" >/dev/null
 done
 echo "scram users ready"
 
@@ -44,18 +47,18 @@ topics() { local a=(); for t in "$@"; do a+=(--topic "$t"); done; echo "${a[@]}"
 produce() { # principal topic...
   local p=$1; shift
   # shellcheck disable=SC2046
-  acl --allow-principal "User:$p" --operation Write --operation Describe $(topics "$@")
-  if [ "${IDEMPOTENT_WRITE_ACL:-true}" = true ]; then acl --allow-principal "User:$p" --operation IdempotentWrite --cluster; fi
+  acl --allow-principal "User:$X$p" --operation Write --operation Describe $(topics "$@")
+  if [ "${IDEMPOTENT_WRITE_ACL:-true}" = true ]; then acl --allow-principal "User:$X$p" --operation IdempotentWrite --cluster; fi
 }
 consume() { # principal group topic...
   local p=$1 g=$2; shift 2
   local retry=() rw=()
   for t in "$@"; do retry+=("$t.retry"); rw+=("$t.retry" "$t.dlq"); done
   # shellcheck disable=SC2046
-  acl --allow-principal "User:$p" --operation Read --operation Describe $(topics "$@" "${retry[@]}")
+  acl --allow-principal "User:$X$p" --operation Read --operation Describe $(topics "$@" "${retry[@]}")
   # shellcheck disable=SC2046
-  acl --allow-principal "User:$p" --operation Write --operation Describe $(topics "${rw[@]}")
-  acl --allow-principal "User:$p" --operation Read --group "$g" --resource-pattern-type prefixed
+  acl --allow-principal "User:$X$p" --operation Write --operation Describe $(topics "${rw[@]}")
+  acl --allow-principal "User:$X$p" --operation Read --group "$X$g" --resource-pattern-type prefixed
 }
 
 # Relays publish every service's outbox (one principal for all relays).
@@ -69,7 +72,7 @@ produce notification notify.outbound
 consume identity identity identity.user.events audit.events
 # Another service's topic: read only, and no .retry/.dlq of it (`consume` would grant writes there).
 if [ -n "${ACCOUNT_EVENTS_TOPIC:-}" ]; then
-  acl --allow-principal User:identity --operation Read --operation Describe --topic "$ACCOUNT_EVENTS_TOPIC"
+  acl --allow-principal "User:${X}identity" --operation Read --operation Describe --topic "$ACCOUNT_EVENTS_TOPIC"
 fi
 consume catalog catalog identity.user.events media.results inventory.stock.events
 consume inventory inventory order.events catalog.product.events
@@ -77,7 +80,7 @@ consume order order inventory.stock.events catalog.product.events document.event
 consume document document order.events
 consume notification notification identity.user.events order.events document.events inventory.stock.events
 consume media media media.jobs
-acl --allow-principal User:exporter --operation Describe --topic '*' --group '*'
-acl --allow-principal User:exporter --operation Describe --cluster
+acl --allow-principal "User:${X}exporter" --operation Describe --topic '*' --group '*'
+acl --allow-principal "User:${X}exporter" --operation Describe --cluster
 echo "acls ready"
 rm -f "$CFG"

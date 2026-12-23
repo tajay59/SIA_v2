@@ -3,18 +3,28 @@
 # rendered from GATEWAY_* settings at start; see README.md in this folder).
 # Build context: the repository root.
 #   docker build -f deploy/gateway/Dockerfile -t gateway .
-# SHOP_URL (optional) is the public address of SHOP that SIA's "staff only" page links to; it is fixed at
-# build time (the web apps are static files).
+# AUTH_MODE (own | suite) is how the web apps inside sign people in. They are static files, so it is fixed at
+# build time and written to /srv/web/auth-mode; the container refuses to start with another GATEWAY_AUTH_MODE.
+# suite: their links to the sign-in service and to SHOP are paths of this gateway (/go/...), which it redirects
+# to the addresses in its settings, so the image holds no address.
+# SHOP_URL (own only, optional): the public address of SHOP that SIA's "staff only" page links to.
 
 FROM node:24-alpine AS web
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages packages
 COPY web web
+RUN npm ci --no-audit --no-fund
+ARG AUTH_MODE=own
 ARG SHOP_URL=""
-RUN npm ci --no-audit --no-fund \
- && if [ -n "$SHOP_URL" ]; then export VITE_SHOP_URL="$SHOP_URL"; fi \
- && npm run build -w @cimh/shop -w @cimh/sia
+RUN case "$AUTH_MODE" in \
+      own) if [ -n "$SHOP_URL" ]; then export VITE_SHOP_URL="$SHOP_URL"; fi ;; \
+      suite) export VITE_AUTH_MODE=suite VITE_SHOP_URL=/go/shop \
+               VITE_ACCOUNT_URL=/go/account VITE_ACCOUNT_ADMIN_URL=/go/account-admin ;; \
+      *) echo "AUTH_MODE must be own or suite" >&2; exit 1 ;; \
+    esac \
+ && npm run build -w @cimh/shop -w @cimh/sia \
+ && echo "$AUTH_MODE" > /src/web/auth-mode
 
 FROM nginx:1.27-alpine
 # OS security fixes published after the base image was built (Trivy blocks HIGH). Runs as the image's
@@ -29,6 +39,7 @@ COPY deploy/gateway/templates /etc/nginx/templates
 COPY --chmod=755 deploy/gateway/render-lists.sh /docker-entrypoint.d/15-gateway-lists.sh
 COPY --from=web /src/web/shop/dist /srv/web/shop
 COPY --from=web /src/web/sia/dist /srv/web/sia
+COPY --from=web /src/web/auth-mode /srv/web/auth-mode
 # Defaults for everything except GATEWAY_AUTH_MODE, which has none on purpose (own | suite): the container
 # does not start without it. Upstreams are the compose service names; the address lists are empty = nobody.
 ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx/conf.d \
@@ -44,6 +55,9 @@ ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx/conf.d \
     GATEWAY_TRUSTED_PROXIES="" \
     GATEWAY_BACKCHANNEL_ALLOW="" \
     GATEWAY_METRICS_ALLOW="" \
+    GATEWAY_ACCOUNT_URL="" \
+    GATEWAY_ACCOUNT_ADMIN_URL="" \
+    GATEWAY_SHOP_URL="" \
     GATEWAY_SIGNIN_RATE=30r/m \
     GATEWAY_MEDIA_CACHE_SIZE=1g \
     GATEWAY_CSP_CONNECT="wss://\$host" \

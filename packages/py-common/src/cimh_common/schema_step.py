@@ -1,6 +1,6 @@
 """The schema step: everything in MongoDB that needs schema rights, done once, outside the services.
 
-    python -m cimh_common.schema_step [--service identity|catalog|inventory|order|all] [--check]
+    python -m cimh_common.schema_step [--service identity|catalog|inventory|order|document|all] [--check]
     stores-schema ...                    (the same, as a console script)
 
 `MONGO_SCHEMA` says who keeps the schema:
@@ -60,6 +60,7 @@ SERVICES = {
     "catalog": "catalog_svc.dbschema",
     "inventory": "inventory_svc.dbschema",
     "order": "order_svc.dbschema",
+    "document": "document_svc.dbschema",  # used with FILE_STORE=gridfs; without it the collections stay empty
 }
 STATE_SCHEMA = document({"_id": ID, "fingerprint": STRING, "parts": OBJECT, "validation": STRING, "appliedAt": DATE})
 # Index options that decide what an index does; the rest (`v`, `background`, text versions) is the server's.

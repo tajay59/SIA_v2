@@ -38,6 +38,13 @@ The image (`Dockerfile`, built by CI on `main`) holds both web builds and these 
   - `/health` is identity-svc's readiness, so a host without a working session service fails the load
     balancer's check.
 
+  - `/go/account`, `/go/account-admin` and `/go/shop` redirect to `GATEWAY_ACCOUNT_URL`, `GATEWAY_ACCOUNT_ADMIN_URL`
+    and `GATEWAY_SHOP_URL`: the web apps link to these paths, so the image holds no address.
+
+The web apps are static files, so how they sign people in is fixed when the image is built: build argument
+`AUTH_MODE` (`own`, the default, or `suite`; CI publishes `suite`). The container refuses to start when
+`GATEWAY_AUTH_MODE` is not the mode of the build.
+
 `GATEWAY_FILE_STORE` picks `media-<store>.inc`: `local` serves `/media/` and `/_protected/` from the volume;
 `gridfs` proxies `/media/` to catalog-svc and keeps the answers for an hour (200 only, one copy per path).
 
@@ -50,6 +57,8 @@ The image (`Dockerfile`, built by CI on `main`) holds both web builds and these 
 | `GATEWAY_TRUSTED_PROXIES` | empty | Whose `X-Forwarded-For` (and `X-Forwarded-Proto: https`) is believed, e.g. `192.0.2.10, 192.0.2.11` |
 | `GATEWAY_BACKCHANNEL_ALLOW` | empty | Who may call the back-channel logout path, e.g. `192.0.2.20` |
 | `GATEWAY_METRICS_ALLOW` | empty | Who may read port 9201, e.g. `192.0.2.30, 192.0.2.64/26` |
+| `GATEWAY_ACCOUNT_URL`, `GATEWAY_ACCOUNT_ADMIN_URL` | none (required in `suite`) | The sign-in service's profile page and administration pages |
+| `GATEWAY_SHOP_URL` | none (required in `suite`) | SHOP's public address (SIA's "staff only" page links to it) |
 | `GATEWAY_UPSTREAM_IDENTITY`, `_CATALOG`, `_PUSH`, `_INVENTORY`, `_ORDER`, `_DOCUMENT`, `_NOTIFICATION` | `<service>:8000` | `host:port` of each service |
 | `GATEWAY_RESOLVER` | `127.0.0.11` | DNS server for upstream names (Docker's) |
 | `GATEWAY_SIGNIN_RATE` | `30r/m` | Sign-in starts and returns per client address (burst 10) |

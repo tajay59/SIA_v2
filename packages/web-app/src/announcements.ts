@@ -3,7 +3,8 @@
  *
  * Live feed, one per app per tab: first paint from `GET /announcements` (a reload shows them at once), then the
  * catalog-push socket (`snapshot`, then `upsert` / `remove`, `ping` every 25 s; docs/api/push.asyncapi.yaml).
- * Reconnects with backoff (1 s → 30 s + jitter); 4401 = the access token ran out → refresh, then reconnect;
+ * Reconnects with backoff (1 s → 30 s + jitter); 4401 = the access token ran out → refresh, then reconnect
+ * (suite mode: reconnecting is enough, the gateway's session check brings a new token);
  * 1013 (server full) or repeated failures → poll the list every 2 min until a socket works again. The socket is
  * closed after a minute in a hidden tab and reopened (fresh snapshot) when the tab shows again. Items are hidden
  * at `expiresAt` by the client too (server clock via `serverTime`). Information banners can be closed: remembered
@@ -12,6 +13,7 @@
 import { catalogClient, type CommonCatalogComponents } from '@cimh/web-api'
 import { computed, reactive, ref, type Ref } from 'vue'
 import { call, ifMatch, refreshSession } from './api'
+import { suiteMode } from './auth-mode'
 
 type S = CommonCatalogComponents['schemas']
 export type Announcement = S['Announcement']
@@ -218,6 +220,7 @@ class Feed {
       return
     }
     this.ws = ws
+    let served = false // this socket got its snapshot: a later 4401 means the token ran out, not "signed out"
     ws.onopen = () => {
       this.everOpened = true
       this.attempts = 0
@@ -233,6 +236,7 @@ class Feed {
         return
       }
       if (msg.type === 'snapshot' && msg.items) {
+        served = true
         if (msg.serverTime) this.offset = Date.parse(msg.serverTime) - Date.now()
         this.replace(msg.items, this.loaded)
         this.loaded = true
@@ -249,6 +253,7 @@ class Feed {
       if (this.stopped) return
       if (ev.code === 4403) return this.startPolling() // not staff: the list call will say so too
       if (ev.code === 4401) {
+        if (suiteMode()) return served ? this.retry(true) : this.startPolling()
         void refreshSession().then((ok) => (ok ? this.retry(true) : this.startPolling()))
         return
       }

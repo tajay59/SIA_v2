@@ -1,0 +1,544 @@
+# Stores as one application of the suite: two hosts behind a load balancer that ends TLS. MongoDB, Kafka and the
+# sign-in service are the suite's own and run elsewhere; nothing here starts them. compose.prod.yml (one host that
+# runs everything itself) is unchanged and is not used together with this file.
+#
+# Host 1, everything:            docker compose -f compose.suite.yml --profile workers up -d --wait
+# Host 2, gateway + services:    docker compose -f compose.suite.yml up -d --wait
+# Schema step, once per deploy, on one host, BEFORE the services start:
+#   for s in identity catalog inventory order document; do
+#     docker compose -f compose.suite.yml --profile schema run --rm "stores-schema-$s"; done
+#
+# Settings: env/suite.example.env lists every one. `${VAR:?}` = the file does not render without it: no host name,
+# address or image has a default here. Secrets are files in SECRETS_DIR (listed at the end), readable by uid 10001
+# (redis_users.acl: uid 999).
+# Host names in the settings must resolve inside containers. Where they are not in DNS, add `extra_hosts` in an
+# override file.
+#
+# Host 2 depends on host 1 for one thing: ClamAV runs once (1.5 GB), so uploads are refused while host 1 is down.
+name: stores
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: local, options: { max-size: 20m, max-file: "5" } }
+  networks: [stores]
+
+x-service: &service
+  <<: *hardening
+  user: "10001"
+
+# What every process shares. The modes are fixed here on purpose: this file describes one deployment shape.
+x-env: &env
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  MONGO_SCHEMA: external    # the schema step builds the schema; processes check it and refuse to start on a mismatch
+  SHARED_STATE: mongo       # idempotency keys and leader locks: two hosts, a Redis each
+  FILE_STORE: gridfs        # no shared file volume
+
+x-auth: &auth
+  AUTH_MODE: suite
+  JWT_ISSUER: ${JWT_ISSUER:?the sign-in service's issuer, exactly as in its tokens}
+  JWKS_URL: ${JWKS_URL:?its JWKS, several with commas}
+  SERVICE_TOKEN_URL: ${SERVICE_TOKEN_URL:?its token endpoint, several with commas}
+
+# One shared broker. Each Kafka user is the group prefix plus the service's name, so every group a service joins
+# (stores-order, stores-order.retry) begins with its own user name and one prefixed ACL per user covers it.
+x-kafka: &kafka
+  KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:?host:port, several with commas}
+  KAFKA_GROUP_PREFIX: stores-
+  KAFKA_CA_FILE: /run/secrets/ca.pem
+
+x-relay-kafka: &relay-kafka
+  <<: *kafka
+  KAFKA_SASL_USER: stores-relay
+  KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_relay
+
+# Host 1 only. These processes answer no HTTP. The images' own health check would call a port nobody listens on,
+# and `up --wait` on some Compose versions fails on a disabled one, so: a check that only says the container runs.
+# A process that cannot do its work exits and is restarted.
+x-worker: &worker
+  <<: *service
+  profiles: [workers]
+  healthcheck: { test: ["CMD", "true"], interval: 60s }
+
+x-schema: &schema
+  <<: *service
+  profiles: [schema]
+  restart: "no"
+  environment: { MONGO_URL_FILE: /run/secrets/mongo_url_schema, MONGO_SCHEMA: external }
+  secrets: [ca.pem, mongo_url_schema]
+  command: []
+  mem_limit: 256m
+  cpus: 0.5
+
+services:
+  # ---------------------------------------------------------------- edge
+  gateway:
+    <<: *hardening
+    image: ${STORES_IMAGE_GATEWAY:?full image reference}
+    # Owned by the image's nginx user: a plain tmpfs is root's and the start-up scripts could not write.
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=0755
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /etc/nginx/gateway-lists:uid=101,gid=101,mode=0755
+    environment:
+      GATEWAY_AUTH_MODE: suite
+      GATEWAY_FILE_STORE: gridfs
+      GATEWAY_ACCOUNT_URL: ${ACCOUNT_URL:?the sign-in service's page where people change their own details}
+      GATEWAY_ACCOUNT_ADMIN_URL: ${ACCOUNT_ADMIN_URL:?its administration page}
+      GATEWAY_SHOP_URL: ${APP_ORIGIN_SHOP:?SHOP's public address, as identity-svc has it}
+      GATEWAY_TRUSTED_PROXIES: ${TRUSTED_PROXIES:?the load balancer's own addresses}
+      GATEWAY_BACKCHANNEL_ALLOW: ${BACKCHANNEL_ALLOW:?the sign-in service's addresses}
+      GATEWAY_METRICS_ALLOW: ${METRICS_ALLOW:-}   # empty = nobody
+      GATEWAY_CSP_CONNECT: ${CSP_CONNECT:-wss://$$host}
+      GATEWAY_MEDIA_CACHE_SIZE: ${MEDIA_CACHE_SIZE:-512m}
+    # The image cache is on a volume: on a tmpfs it would count towards mem_limit.
+    volumes:
+      - gateway-cache:/var/cache/nginx
+      - ${APP_LINKS_DIR:?folder for assetlinks.json (SIA Mobile), may be empty}:/srv/app-links:ro
+    ports:
+      - "${HOST_ADDRESS:?this host's own address}:${SHOP_PORT:-8101}:8101"
+      - "${HOST_ADDRESS}:${SIA_PORT:-8103}:8103"
+      - "${HOST_ADDRESS}:${METRICS_PORT:-9201}:9201"
+    mem_limit: 64m
+    cpus: 0.5
+
+  # ---------------------------------------------------------------- services (both hosts)
+  # Rate limits, caches, ids of events already handled and the announcement signal. One per host; losing it loses
+  # nothing that matters (redis/redis.suite.conf).
+  redis:
+    <<: *hardening
+    image: redis:7.4.2-alpine
+    user: "999"
+    command: ["redis-server", "/etc/redis/redis.conf"]
+    configs: [{ source: redis-conf, target: /etc/redis/redis.conf }]
+    secrets: [redis_users.acl]
+    volumes: [redis-data:/data]
+    healthcheck:
+      # Answering is enough: without a password the answer is NOAUTH.
+      test: ["CMD-SHELL", "redis-cli ping 2>&1 | grep -qE 'PONG|NOAUTH'"]
+      interval: 10s
+    mem_limit: 96m
+    cpus: 0.25
+
+  identity-svc:
+    <<: *service
+    image: ${STORES_IMAGE_IDENTITY:?full image reference}
+    command: ["gunicorn", "identity_svc.main:build_app()", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "1", "--access-logfile", "-", "--worker-tmp-dir", "/tmp"]
+    environment:
+      <<: [*env, *auth]
+      MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      DATA_KEY_FILE: /run/secrets/data_key    # the same on both hosts: each opens sessions the other sealed
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_identity
+      APP_ORIGIN_SHOP: ${APP_ORIGIN_SHOP:?SHOP's public address, https://host[:port]}
+      APP_ORIGIN_SIA: ${APP_ORIGIN_SIA:?SIA's public address}
+      OIDC_CLIENT_SECRET_SHOP_FILE: /run/secrets/oidc_client_secret_shop
+      OIDC_CLIENT_SECRET_SIA_FILE: /run/secrets/oidc_client_secret_sia
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:?its discovery document, several with commas}
+      OIDC_TOKEN_URL: ${OIDC_TOKEN_URL:-}      # empty = as the discovery document says
+      SUITE_API_URL: ${SUITE_API_URL:?its internal API, several with commas}
+      MOBILE_APP_LINK: ${MOBILE_APP_LINK:-}    # empty = SIA Mobile cannot sign in
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    secrets: [ca.pem, mongo_url_identity, data_key, service_secret_identity, oidc_client_secret_shop, oidc_client_secret_sia]
+    mem_limit: 224m
+    cpus: 0.5
+
+  catalog-svc:
+    <<: *service
+    image: ${STORES_IMAGE_CATALOG:?full image reference}
+    command: ["gunicorn", "catalog_svc.main:build_app()", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "1", "--access-logfile", "-", "--worker-tmp-dir", "/tmp"]
+    environment:
+      <<: [*env, *auth]
+      MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+      REDIS_URL_FILE: /run/secrets/redis_url_catalog
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_catalog
+      IDENTITY_URL: http://identity-svc:8000
+    secrets: [ca.pem, mongo_url_catalog, redis_url_catalog, service_secret_catalog]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 192m
+    cpus: 0.5
+
+  # Announcement sockets. An edit made on the other host arrives with the 30 s reconcile (a Redis per host).
+  catalog-push:
+    <<: *service
+    image: ${STORES_IMAGE_CATALOG}
+    command: ["gunicorn", "catalog_svc.main:build_push_app()", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "1", "--access-logfile", "-", "--worker-tmp-dir", "/tmp"]
+    environment:
+      <<: [*env, *auth]
+      MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+      REDIS_URL_FILE: /run/secrets/redis_url_catalog
+      PUSH_ORIGINS: ${APP_ORIGIN_SHOP},${APP_ORIGIN_SIA}
+      PUSH_MAX_SOCKETS: ${PUSH_MAX_SOCKETS:-500}
+    secrets: [ca.pem, mongo_url_catalog, redis_url_catalog]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 128m
+    cpus: 0.25
+
+  inventory-svc:
+    <<: *service
+    image: ${STORES_IMAGE_INVENTORY:?full image reference}
+    command: ["gunicorn", "inventory_svc.main:build_app()", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "1", "--access-logfile", "-", "--worker-tmp-dir", "/tmp"]
+    environment:
+      <<: [*env, *auth]
+      MONGO_URL_FILE: /run/secrets/mongo_url_inventory
+      REDIS_URL_FILE: /run/secrets/redis_url_inventory
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_inventory
+      IDENTITY_URL: http://identity-svc:8000
+      CATALOG_URL: http://catalog-svc:8000
+      DOCUMENT_URL: http://document-svc:8000
+    secrets: [ca.pem, mongo_url_inventory, redis_url_inventory, service_secret_inventory]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 160m
+    cpus: 0.5
+
+  order-svc:
+    <<: *service
+    image: ${STORES_IMAGE_ORDER:?full image reference}
+    command: ["gunicorn", "order_svc.main:build_app()", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "1", "--access-logfile", "-", "--worker-tmp-dir", "/tmp"]
+    environment:
+      <<: [*env, *auth]
+      MONGO_URL_FILE: /run/secrets/mongo_url_order
+      REDIS_URL_FILE: /run/secrets/redis_url_order
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_order
+      IDENTITY_URL: http://identity-svc:8000
+      CATALOG_URL: http://catalog-svc:8000
+      INVENTORY_URL: http://inventory-svc:8000
+    secrets: [ca.pem, mongo_url_order, redis_url_order, service_secret_order]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 160m
+    cpus: 0.5
+
+  document-svc:
+    <<: *service
+    image: ${STORES_IMAGE_DOCUMENT:?full image reference}
+    command: ["gunicorn", "document_svc.main:build_app()", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "1", "--access-logfile", "-", "--worker-tmp-dir", "/tmp"]
+    environment:
+      <<: [*env, *auth, *kafka]
+      KAFKA_SASL_USER: stores-document
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_document
+      MONGO_URL_FILE: /run/secrets/mongo_url_document
+      REDIS_URL_FILE: /run/secrets/redis_url_document
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_document
+      IDENTITY_URL: http://identity-svc:8000
+      ORDER_URL: http://order-svc:8000
+      SCAN_ENABLED: "true"
+      CLAMD_HOST: ${CLAMD_HOST:?clamav on host 1, host 1's address on host 2}
+      CLAMD_PORT: ${CLAMD_PORT:-3310}
+    secrets: [ca.pem, mongo_url_document, redis_url_document, service_secret_document, kafka_document]
+    # Live, not ready: readiness includes ClamAV, and downloads must work (and host 2 must start) without it.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 160m
+    cpus: 0.5
+
+  # ---------------------------------------------------------------- host 1 only (profile `workers`)
+  outbox-relay-identity:
+    <<: *worker
+    image: ${STORES_IMAGE_IDENTITY}
+    command: ["python", "-m", "cimh_common.relay_main"]
+    environment:
+      <<: [*env, *relay-kafka]
+      RELAY_NAME: identity
+      RELAY_COLLECTIONS: accounts
+      RELAY_TOPICS: "user.=identity.user.events,audit.=audit.events"
+      MONGO_URL_FILE: /run/secrets/mongo_url_identity
+    secrets: [ca.pem, mongo_url_identity, kafka_relay]
+    mem_limit: 96m
+    cpus: 0.1
+
+  outbox-relay-catalog:
+    <<: *worker
+    image: ${STORES_IMAGE_CATALOG}
+    command: ["python", "-m", "cimh_common.relay_main"]
+    environment:
+      <<: [*env, *relay-kafka]
+      RELAY_NAME: catalog
+      RELAY_COLLECTIONS: product,misc
+      RELAY_TOPICS: "product.=catalog.product.events,image.=media.jobs,audit.=audit.events"
+      MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+    secrets: [ca.pem, mongo_url_catalog, kafka_relay]
+    mem_limit: 80m
+    cpus: 0.1
+
+  outbox-relay-inventory:
+    <<: *worker
+    image: ${STORES_IMAGE_INVENTORY}
+    command: ["python", "-m", "cimh_common.relay_main"]
+    environment:
+      <<: [*env, *relay-kafka]
+      RELAY_NAME: inventory
+      RELAY_COLLECTIONS: stock
+      RELAY_TOPICS: "stock.=inventory.stock.events,unit.=inventory.stock.events"
+      MONGO_URL_FILE: /run/secrets/mongo_url_inventory
+    secrets: [ca.pem, mongo_url_inventory, kafka_relay]
+    mem_limit: 80m
+    cpus: 0.1
+
+  outbox-relay-order:
+    <<: *worker
+    image: ${STORES_IMAGE_ORDER}
+    command: ["python", "-m", "cimh_common.relay_main"]
+    environment:
+      <<: [*env, *relay-kafka]
+      RELAY_NAME: order
+      RELAY_COLLECTIONS: orders
+      RELAY_TOPICS: "order.=order.events"
+      MONGO_URL_FILE: /run/secrets/mongo_url_order
+    secrets: [ca.pem, mongo_url_order, kafka_relay]
+    mem_limit: 80m
+    cpus: 0.1
+
+  # The 90-day purge, and a few accounts per run checked against the sign-in service.
+  identity-jobs:
+    <<: *worker
+    image: ${STORES_IMAGE_IDENTITY}
+    command: ["python", "-m", "identity_svc.jobs"]
+    environment:
+      <<: [*env, *auth]
+      MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      SUITE_API_URL: ${SUITE_API_URL}
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_identity
+    secrets: [ca.pem, mongo_url_identity, service_secret_identity]
+    mem_limit: 96m
+    cpus: 0.1
+
+  # audit.events -> auditlog (the other services' audit records).
+  identity-audit-consumer:
+    <<: *worker
+    image: ${STORES_IMAGE_IDENTITY}
+    command: ["python", "-m", "identity_svc.audit_consumer"]
+    environment:
+      <<: [*env, *kafka]
+      KAFKA_SASL_USER: stores-identity
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_identity
+      MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      REDIS_URL_FILE: /run/secrets/redis_url_identity
+    secrets: [ca.pem, mongo_url_identity, redis_url_identity, kafka_identity]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 128m
+    cpus: 0.1
+
+  # The sign-in service's own audit topic: accounts disabled, enabled, changed there.
+  identity-account-events:
+    <<: *worker
+    image: ${STORES_IMAGE_IDENTITY}
+    command: ["python", "-m", "identity_svc.account_events"]
+    environment:
+      <<: [*env, *auth, *kafka]
+      KAFKA_SASL_USER: stores-identity
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_identity
+      ACCOUNT_EVENTS_TOPIC: ${ACCOUNT_EVENTS_TOPIC:-audit}
+      MONGO_URL_FILE: /run/secrets/mongo_url_identity
+      SUITE_API_URL: ${SUITE_API_URL}
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_identity
+    secrets: [ca.pem, mongo_url_identity, service_secret_identity, kafka_identity]
+    mem_limit: 128m
+    cpus: 0.1
+
+  catalog-consumer:
+    <<: *worker
+    image: ${STORES_IMAGE_CATALOG}
+    command: ["python", "-m", "catalog_svc.consumer"]
+    environment:
+      <<: [*env, *kafka]
+      KAFKA_SASL_USER: stores-catalog
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_catalog
+      MONGO_URL_FILE: /run/secrets/mongo_url_catalog
+      REDIS_URL_FILE: /run/secrets/redis_url_catalog
+    secrets: [ca.pem, mongo_url_catalog, redis_url_catalog, kafka_catalog]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 112m
+    cpus: 0.1
+
+  inventory-consumer:
+    <<: *worker
+    image: ${STORES_IMAGE_INVENTORY}
+    command: ["python", "-m", "inventory_svc.consumer"]
+    environment:
+      <<: [*env, *kafka]
+      KAFKA_SASL_USER: stores-inventory
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_inventory
+      MONGO_URL_FILE: /run/secrets/mongo_url_inventory
+      REDIS_URL_FILE: /run/secrets/redis_url_inventory
+    secrets: [ca.pem, mongo_url_inventory, redis_url_inventory, kafka_inventory]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 112m
+    cpus: 0.1
+
+  order-consumer:
+    <<: *worker
+    image: ${STORES_IMAGE_ORDER}
+    command: ["python", "-m", "order_svc.consumer"]
+    environment:
+      <<: [*env, *kafka]
+      KAFKA_SASL_USER: stores-order
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_order
+      MONGO_URL_FILE: /run/secrets/mongo_url_order
+      REDIS_URL_FILE: /run/secrets/redis_url_order
+    secrets: [ca.pem, mongo_url_order, redis_url_order, kafka_order]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 112m
+    cpus: 0.1
+
+  order-jobs:
+    <<: *worker
+    image: ${STORES_IMAGE_ORDER}
+    command: ["python", "-m", "order_svc.jobs"]
+    environment:
+      <<: *env
+      MONGO_URL_FILE: /run/secrets/mongo_url_order
+    secrets: [ca.pem, mongo_url_order]
+    mem_limit: 80m
+    cpus: 0.1
+
+  # order.events -> the generated PDFs.
+  document-consumer:
+    <<: *worker
+    image: ${STORES_IMAGE_DOCUMENT}
+    command: ["python", "-m", "document_svc.consumer"]
+    environment:
+      <<: [*env, *auth, *kafka]
+      KAFKA_SASL_USER: stores-document
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_document
+      MONGO_URL_FILE: /run/secrets/mongo_url_document
+      REDIS_URL_FILE: /run/secrets/redis_url_document
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_document
+      IDENTITY_URL: http://identity-svc:8000
+      ORDER_URL: http://order-svc:8000
+    secrets: [ca.pem, mongo_url_document, redis_url_document, service_secret_document, kafka_document]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 128m
+    cpus: 0.25
+
+  # One event per mail for the suite's mail service; nothing is sent from here.
+  notification-consumer:
+    <<: *worker
+    image: ${STORES_IMAGE_NOTIFICATION:?full image reference}
+    command: ["python", "-m", "notification_svc.consumer"]
+    environment:
+      <<: [*env, *auth, *kafka]
+      NOTIFY_MODE: suite
+      KAFKA_SASL_USER: stores-notification
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_notification
+      REDIS_URL_FILE: /run/secrets/redis_url_notification
+      SERVICE_SECRET_FILE: /run/secrets/service_secret_notification
+      IDENTITY_URL: http://identity-svc:8000
+      CATALOG_URL: http://catalog-svc:8000
+      SHOP_URL: ${APP_ORIGIN_SHOP}
+      SIA_URL: ${APP_ORIGIN_SIA}
+    secrets: [ca.pem, redis_url_notification, service_secret_notification, kafka_notification]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 96m
+    cpus: 0.1
+
+  media-worker:
+    <<: *worker
+    image: ${STORES_IMAGE_MEDIA:?full image reference}
+    command: ["python", "-m", "media_worker.worker"]
+    environment:
+      <<: [*env, *kafka]
+      KAFKA_SASL_USER: stores-media
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_media
+      MONGO_URL_FILE: /run/secrets/mongo_url_media
+      REDIS_URL_FILE: /run/secrets/redis_url_media
+    secrets: [ca.pem, mongo_url_media, redis_url_media, kafka_media]
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 320m
+    cpus: 1.0
+
+  # clamd has no sign-in: the host firewall must let only host 2 reach the published port. Signatures are
+  # refreshed inside the container (needs the internet) and kept on the volume.
+  clamav:
+    profiles: [workers]
+    image: ${CLAMAV_IMAGE:-clamav/clamav:1.4}
+    restart: unless-stopped
+    environment: { CLAMAV_NO_MILTERD: "true" }
+    volumes: [clamav-data:/var/lib/clamav]
+    ports: ["${HOST_ADDRESS}:${CLAMD_PUBLISHED_PORT:-3310}:3310"]
+    healthcheck: { test: ["CMD", "clamdcheck.sh"], interval: 60s, timeout: 10s, retries: 10, start_period: 300s, start_interval: 5s }
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local, options: { max-size: 20m, max-file: "5" } }
+    networks: [stores]
+    mem_limit: 1536m
+    cpus: 1.0
+
+  # ---------------------------------------------------------------- schema step (profile `schema`)
+  stores-schema-identity:
+    <<: *schema
+    image: ${STORES_IMAGE_IDENTITY}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "identity"]
+  stores-schema-catalog:
+    <<: *schema
+    image: ${STORES_IMAGE_CATALOG}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "catalog"]
+  stores-schema-inventory:
+    <<: *schema
+    image: ${STORES_IMAGE_INVENTORY}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "inventory"]
+  stores-schema-order:
+    <<: *schema
+    image: ${STORES_IMAGE_ORDER}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "order"]
+  stores-schema-document:
+    <<: *schema
+    image: ${STORES_IMAGE_DOCUMENT}
+    entrypoint: ["python", "-m", "cimh_common.schema_step", "--service", "document"]
+
+configs:
+  redis-conf: { file: ./redis/redis.suite.conf }
+
+volumes:
+  gateway-cache:
+  redis-data:
+  clamav-data:
+
+# One network, not `internal`: MongoDB, Kafka and the sign-in service are reached through the host. Only the
+# gateway and clamd publish a port.
+networks:
+  stores:
+
+secrets:
+  ca.pem: { file: "${SECRETS_DIR:?folder with the files below}/ca.pem" }   # the CA of MongoDB and Kafka
+  # MongoDB: one URL per user, options included (TLS, w=majority, pool size). `schema` is for the schema step only.
+  mongo_url_identity: { file: "${SECRETS_DIR}/mongo_url_identity" }
+  mongo_url_catalog: { file: "${SECRETS_DIR}/mongo_url_catalog" }
+  mongo_url_inventory: { file: "${SECRETS_DIR}/mongo_url_inventory" }
+  mongo_url_order: { file: "${SECRETS_DIR}/mongo_url_order" }
+  mongo_url_document: { file: "${SECRETS_DIR}/mongo_url_document" }
+  mongo_url_media: { file: "${SECRETS_DIR}/mongo_url_media" }
+  mongo_url_schema: { file: "${SECRETS_DIR}/mongo_url_schema" }
+  # Kafka: the passwords of the users stores-<name>.
+  kafka_relay: { file: "${SECRETS_DIR}/kafka_relay" }
+  kafka_identity: { file: "${SECRETS_DIR}/kafka_identity" }
+  kafka_catalog: { file: "${SECRETS_DIR}/kafka_catalog" }
+  kafka_inventory: { file: "${SECRETS_DIR}/kafka_inventory" }
+  kafka_order: { file: "${SECRETS_DIR}/kafka_order" }
+  kafka_document: { file: "${SECRETS_DIR}/kafka_document" }
+  kafka_notification: { file: "${SECRETS_DIR}/kafka_notification" }
+  kafka_media: { file: "${SECRETS_DIR}/kafka_media" }
+  # Sign-in service: the two web clients, and one service client per calling service (stores-<name>).
+  oidc_client_secret_shop: { file: "${SECRETS_DIR}/oidc_client_secret_shop" }
+  oidc_client_secret_sia: { file: "${SECRETS_DIR}/oidc_client_secret_sia" }
+  service_secret_identity: { file: "${SECRETS_DIR}/service_secret_identity" }
+  service_secret_catalog: { file: "${SECRETS_DIR}/service_secret_catalog" }
+  service_secret_inventory: { file: "${SECRETS_DIR}/service_secret_inventory" }
+  service_secret_order: { file: "${SECRETS_DIR}/service_secret_order" }
+  service_secret_document: { file: "${SECRETS_DIR}/service_secret_document" }
+  service_secret_notification: { file: "${SECRETS_DIR}/service_secret_notification" }
+  data_key: { file: "${SECRETS_DIR}/data_key" }   # 32 random bytes, base64
+  # This host's own Redis: made on the host, never leaves it (redis/render-acl.sh).
+  redis_users.acl: { file: "${SECRETS_DIR}/redis_users.acl" }
+  redis_url_identity: { file: "${SECRETS_DIR}/redis_url_identity" }
+  redis_url_catalog: { file: "${SECRETS_DIR}/redis_url_catalog" }
+  redis_url_inventory: { file: "${SECRETS_DIR}/redis_url_inventory" }
+  redis_url_order: { file: "${SECRETS_DIR}/redis_url_order" }
+  redis_url_document: { file: "${SECRETS_DIR}/redis_url_document" }
+  redis_url_notification: { file: "${SECRETS_DIR}/redis_url_notification" }
+  redis_url_media: { file: "${SECRETS_DIR}/redis_url_media" }

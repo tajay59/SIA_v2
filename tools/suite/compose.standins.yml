@@ -1,0 +1,72 @@
+# Stand-ins for what the suite runs elsewhere: MongoDB (one-member replica set, TLS, a user per service), one Kafka
+# broker (TLS, SCRAM, ACLs by prefix) and the sign-in service. Driven by run.sh, which connects them to the networks
+# of deploy/compose.suite.yml under the names `mongo`, `kafka` and `signin`. Test data and test secrets only.
+name: stores-standins
+
+services:
+  mongo:
+    image: ${MONGO_IMAGE:-mongo:8.0.30}
+    # mongod refuses a key file it does not own, and a mounted file is not its own.
+    entrypoint:
+      - bash
+      - -c
+      - >-
+        install -d -o mongodb -g mongodb /etc/standin &&
+        install -o mongodb -g mongodb -m 400 /in/mongo_keyfile /in/pki/mongo.pem /in/pki/ca.pem /etc/standin/ &&
+        exec docker-entrypoint.sh mongod --bind_ip_all --replSet rs0 --keyFile /etc/standin/mongo_keyfile
+        --tlsMode requireTLS --tlsCertificateKeyFile /etc/standin/mongo.pem --tlsCAFile /etc/standin/ca.pem
+        --tlsAllowConnectionsWithoutCertificates --wiredTigerCacheSizeGB 0.25
+    volumes: ["${STANDIN_DIR:?made by run.sh}:/in:ro"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--tls", "--tlsCAFile", "/in/pki/ca.pem", "--host", "localhost", "--eval", "db.runCommand({ping: 1}).ok"]
+      interval: 3s
+      timeout: 10s
+      retries: 40
+    mem_limit: 768m
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: CLIENT://:9092,CONTROLLER://:9093,INTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: CLIENT://kafka:9092,INTERNAL://kafka:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CLIENT:SASL_SSL,INTERNAL:SSL,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_SASL_ENABLED_MECHANISMS: SCRAM-SHA-512
+      KAFKA_LISTENER_NAME_CLIENT_SCRAM___SHA___512_SASL_JAAS_CONFIG: "org.apache.kafka.common.security.scram.ScramLoginModule required;"
+      KAFKA_SSL_KEYSTORE_TYPE: PEM
+      KAFKA_SSL_KEYSTORE_LOCATION: /in/pki/kafka.pem
+      KAFKA_SSL_TRUSTSTORE_TYPE: PEM
+      KAFKA_SSL_TRUSTSTORE_LOCATION: /in/pki/ca.pem
+      KAFKA_LISTENER_NAME_INTERNAL_SSL_CLIENT_AUTH: required
+      KAFKA_SSL_PRINCIPAL_MAPPING_RULES: "RULE:^CN=([^,]+),.*$$/$$1/,DEFAULT"
+      KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+      KAFKA_SUPER_USERS: "User:kafka;User:ANONYMOUS"   # its own certificate; ANONYMOUS = the controller listener
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
+    volumes: ["${STANDIN_DIR}:/in:ro", "../../deploy/kafka:/setup:ro"]
+    mem_limit: 768m
+
+  signin:
+    image: ${STORES_IMAGE_IDENTITY:?built by run.sh}   # for its Python and libraries only
+    entrypoint: ["python", "/signin.py"]
+    environment: { SIGNIN_SECRETS_DIR: /in/signin, SIGNIN_ISSUER: "http://localhost:18200" }
+    volumes: ["./signin.py:/signin.py:ro", "${STANDIN_DIR}:/in:ro"]
+    ports: ["127.0.0.1:18200:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/.well-known/openid-configuration', timeout=2)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    mem_limit: 192m

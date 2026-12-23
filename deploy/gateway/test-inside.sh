@@ -18,6 +18,8 @@ export GATEWAY_UPSTREAM_IDENTITY=127.0.0.1:9001 GATEWAY_UPSTREAM_CATALOG=127.0.0
 export GATEWAY_UPSTREAM_PUSH=127.0.0.1:9001 GATEWAY_UPSTREAM_INVENTORY=127.0.0.1:9001
 export GATEWAY_UPSTREAM_ORDER=127.0.0.1:9001 GATEWAY_UPSTREAM_DOCUMENT=127.0.0.1:9001
 export GATEWAY_UPSTREAM_NOTIFICATION=127.0.0.1:9001
+export GATEWAY_ACCOUNT_URL=https://signin.example/profile GATEWAY_ACCOUNT_ADMIN_URL='https://signin.example/admin?view=people'
+export GATEWAY_SHOP_URL=http://shop.example:8080 GATEWAY_BUILT_MODE_FILE=/tmp/auth-mode
 export GATEWAY_TRUSTED_PROXIES=127.0.0.2 GATEWAY_BACKCHANNEL_ALLOW=127.0.0.3 GATEWAY_METRICS_ALLOW="127.0.0.4, 192.0.2.0/24"
 
 # Stub upstreams. The session stub answers by the cookie `stub`, or by a phone's handle sent as Bearer;
@@ -60,6 +62,7 @@ server {
 STUB
 
 render() {  # render <auth mode> <file store>
+  echo "$1" > /tmp/auth-mode
   GATEWAY_AUTH_MODE=$1 GATEWAY_FILE_STORE=$2 sh /gateway/render-lists.sh >/dev/null
   GATEWAY_AUTH_MODE=$1 GATEWAY_FILE_STORE=$2 /docker-entrypoint.sh nginx -t -q >/tmp/render.log 2>&1 || {
     cat /tmp/render.log
@@ -93,9 +96,17 @@ METRICS=http://127.0.0.1:9201
 SENT='Authorization: Bearer sent-by-the-client'
 
 # --- the start-up step refuses what it cannot read
+echo suite > /tmp/auth-mode
 if GATEWAY_AUTH_MODE='' GATEWAY_FILE_STORE=local sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "no auth mode accepted"; else ok "no auth mode: refused"; fi
 if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=s3 sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "unknown file store accepted"; else ok "unknown file store: refused"; fi
 if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local GATEWAY_METRICS_ALLOW='10.0.0.1; allow all' sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "bad list entry accepted"; else ok "bad list entry: refused"; fi
+
+if GATEWAY_AUTH_MODE=own GATEWAY_FILE_STORE=local sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "web apps built for the other mode accepted"; else ok "web apps built for the other mode: refused"; fi
+if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local GATEWAY_BUILT_MODE_FILE=/none sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "unknown web build accepted"; else ok "unknown web build: refused"; fi
+for a in '' 'signin.example' 'https://a.example/";return 200 "x'; do
+  if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local GATEWAY_ACCOUNT_URL="$a" sh /gateway/render-lists.sh >/dev/null 2>&1; then bad "account address '$a' accepted"; else ok "account address '$a': refused"; fi
+done
+if GATEWAY_AUTH_MODE=suite GATEWAY_FILE_STORE=local sh /gateway/render-lists.sh >/dev/null 2>&1; then ok "good settings: accepted"; else bad "good settings refused"; fi
 
 # --- every combination passes nginx -t
 render own local
@@ -165,6 +176,13 @@ status 200 "App Link return page" "$SIA/app/signed-in?code=c&state=s"
 has "return page says what to do" "Go back to SIA Mobile"
 hdr "return page is HTML" "content-type: text/html"
 hdr "return page is not stored" "cache-control: no-store"
+
+status 302 "link to the sign-in service's profile page" -b stub=ended "$SHOP/go/account"
+hdr "profile link target" "location: https://signin.example/profile"
+status 302 "link to its administration pages" "$SIA/go/account-admin"
+hdr "administration link target" "location: https://signin.example/admin?view=people"
+status 302 "link to SHOP" "$SIA/go/shop"
+hdr "SHOP link target" "location: http://shop.example:8080"
 
 BC=/api/identity/v1/auth/backchannel-logout
 status 403 "back-channel logout: anyone" -X POST -d logout_token=x "$SHOP$BC"
@@ -236,6 +254,8 @@ has "own: the client's Authorization passes" "auth=[Bearer sent-by-the-client]"
 status 200 "own: password login route" -X POST "$SHOP/api/identity/v1/auth/login"
 status 404 "own: internal paths" "$SHOP/api/identity/v1/internal/token"
 status 200 "own: health is the gateway's own" "$SHOP/health"
+status 200 "own: /go/ is an ordinary page of the web app" "$SHOP/go/account"
+status 200 "own: health again" "$SHOP/health"
 has "own: static health answer" '"status":"ok"'
 status 200 "own: media from the volume" "$SHOP/media/products/a.webp"
 hdr "own: media content type" "content-type: image/webp"

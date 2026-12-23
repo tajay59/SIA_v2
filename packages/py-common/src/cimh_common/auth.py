@@ -430,16 +430,22 @@ def cookie_values(request: HTTPConnection, name: str) -> list[str]:
     return out
 
 
-def extract_tokens(request: Request) -> tuple[list[str], bool]:
-    """Return (candidate tokens, from_cookie). Bearer wins over cookies; cookies: every access_token, ours first."""
+def extract_tokens(request: HTTPConnection) -> tuple[list[str], bool]:
+    """Return (candidate tokens, from_cookie). Bearer wins over cookies; cookies: every access_token, ours first.
+
+    In `suite` mode the gateway's session check supplies the header and no cookie of ours carries a token: a
+    cookie of that name was set by someone else, so it is not read.
+    """
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         token = auth[7:].strip()
         return ([token] if token else []), False
+    if auth_mode() == "suite":
+        return [], False
     return cookie_values(request, ACCESS_COOKIE)[:MAX_COOKIE_CANDIDATES], True
 
 
-def extract_token(request: Request) -> tuple[str | None, bool]:
+def extract_token(request: HTTPConnection) -> tuple[str | None, bool]:
     """Return (token, from_cookie): the first candidate of `extract_tokens`."""
     tokens, from_cookie = extract_tokens(request)
     return (tokens[0] if tokens else None), from_cookie
