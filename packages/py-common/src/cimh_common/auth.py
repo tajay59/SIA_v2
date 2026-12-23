@@ -42,7 +42,7 @@ UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 CIMH_DOMAIN = "@cimh.edu.bb"
 
 ALGORITHM = "ES256"
-ACCESS_TOKEN_TYP = "at+jwt"  # noqa: S105  (a JWT header value, RFC 9068)
+ACCESS_TOKEN_TYP = "at+jwt"  # noqa: S105  # nosec B105  (a JWT header value, RFC 9068)
 
 # Audiences. A person's token is for one app; a service token is for the services' own audience, which no
 # person's token can carry.
