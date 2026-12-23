@@ -4,6 +4,9 @@ identity  GET /internal/accounts/{id}   name + email of the person an event is a
           GET /internal/codes/{ref}     a one-time code, claimable ONCE (5th sync call, TAD)
 catalog   GET /internal/email-lists     staff distribution lists, cached in Redis for 5 minutes
 SMTP      the CIMH mail relay (production) or Mailpit (dev, staging-lite: nothing reaches real people)
+
+NOTIFY_MODE  smtp (default; dev, CI, staging): render and send here, as above.
+             suite: write one event per mail to NOTIFY_TOPIC for the suite's mail service (router.py); no SMTP.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from cimh_common.settings import read_secret
 
 from .templates import Rendered
 
+NOTIFY_MODES = ("smtp", "suite")
+
 
 class Unavailable(Exception):
     """A dependency failed; the event is retried (retry topic), then dead-lettered."""
@@ -44,10 +49,15 @@ class Settings:
     smtp_starttls: bool = False
     mail_from: str = "CIMH Stores <stores@cimh.edu.bb>"
     max_event_age_hours: int = 48  # older events (a replay, a DLQ re-drive weeks later) are not emailed
+    notify_mode: str = "smtp"
+    notify_topic: str = "notify.outbound"
 
     @classmethod
     def from_env(cls) -> Settings:
         env = os.environ.get
+        mode = (env("NOTIFY_MODE") or cls.notify_mode).strip().lower()  # unset or empty = smtp
+        if mode not in NOTIFY_MODES:
+            raise ValueError(f"NOTIFY_MODE must be one of {', '.join(NOTIFY_MODES)}")
         return cls(
             shop_url=env("SHOP_URL", cls.shop_url).rstrip("/"),
             sia_url=env("SIA_URL", cls.sia_url).rstrip("/"),
@@ -61,6 +71,8 @@ class Settings:
             smtp_starttls=(env("SMTP_STARTTLS", "false").lower() in ("1", "true", "yes")),
             mail_from=env("MAIL_FROM", cls.mail_from),
             max_event_age_hours=int(env("MAX_EVENT_AGE_HOURS", str(cls.max_event_age_hours))),
+            notify_mode=mode,
+            notify_topic=env("NOTIFY_TOPIC") or cls.notify_topic,
         )
 
 
@@ -141,6 +153,16 @@ class HttpDirectory:
         else:
             lists = json.loads(raw)
         return sorted({m["email"] for m in lists.get(name) or [] if m.get("email")})
+
+    async def staff_accounts(self, name: str) -> list[str]:
+        """The list's members as account ids (suite mode: the mail service looks the addresses up)."""
+        raw = await self.redis.get("ntf:lists")
+        if raw is None:
+            lists = (await self._get(f"{self.catalog}/internal/email-lists")).json()
+            await self.redis.set("ntf:lists", json.dumps(lists), ex=self.LIST_TTL)
+        else:
+            lists = json.loads(raw)
+        return sorted({m["accountId"] for m in lists.get(name) or [] if m.get("accountId")})
 
 
 class SmtpMailer:

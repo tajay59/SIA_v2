@@ -58,6 +58,8 @@ produce relay identity.user.events catalog.product.events inventory.stock.events
 produce media media.results
 # document-svc owns no collection, so no outbox: it publishes its own events (TAD §4.5).
 produce document document.events audit.events
+# NOTIFY_MODE=suite: notification-svc writes one event per mail for the suite's mail service.
+produce notification notify.outbound
 
 consume identity identity identity.user.events audit.events
 consume catalog catalog identity.user.events media.results inventory.stock.events

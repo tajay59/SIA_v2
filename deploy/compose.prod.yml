@@ -503,6 +503,9 @@ services:
       SMTP_USER: ${SMTP_USER:-printit.inc.7@gmail.com}
       SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       MAIL_FROM: "PrintIT <printit.inc.7@gmail.com>"
+      # smtp = render and send here (above). suite = write one event per mail to notify.outbound for the suite's
+      # mail service; switch it on only after that service has the stores_* templates.
+      NOTIFY_MODE: ${NOTIFY_MODE:-smtp}
       SHOP_URL: https://stores.cimh.edu.bb
       SIA_URL: https://sia.cimh.edu.bb
     secrets: [ca.pem, redis_url_notification, service_secret_notification, app_kafka_notification, smtp_password]

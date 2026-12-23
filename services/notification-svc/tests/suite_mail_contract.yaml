@@ -1,0 +1,192 @@
+# The mail templates the suite's mail service holds for CIMH Stores, and the `data` keys each one reads.
+#
+# This file MIRRORS the mail service's own contract (kept with that service, outside this repository).
+# It is not the source of truth: when a template or a key changes there, change this file in the same
+# step, and `tests/test_suite_router.py` then says what the router (notification_svc/router.py) must send.
+# The mail service renders with strict variables: a missing key kills the message, so every key is sent
+# every time (empty string or empty list when it does not apply). `required: true` = must not be empty.
+#
+# audience: `customer` (the request's account) or `staff:<email list>` (one event for each member).
+# No email address may appear anywhere in `data`.
+
+templates:
+  stores_erasure_requested:
+    type: account.stores_erasure_requested
+    priority: normal
+    audience: staff:registration
+    data:
+      name: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_request_submitted:
+    type: orders.stores_request_submitted
+    priority: normal
+    audience: staff:order
+    data:
+      request_id: { type: string, required: true }
+      pro_bono: { type: boolean, required: true }
+      item_count: { type: integer or string, required: true }
+      link: { type: string, required: true }
+  stores_quote_ready:
+    type: orders.stores_quote_ready
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      total: { type: string, required: false }
+      valid_until: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_quote_revised:
+    type: orders.stores_quote_revised
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      quote_version: { type: integer or string, required: false }
+      total: { type: string, required: false }
+      valid_until: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_quote_expiring:
+    type: orders.stores_quote_expiring
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      valid_until: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_quote_expired:
+    type: orders.stores_quote_expired
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      link: { type: string, required: true }
+  stores_agreement_rejected:
+    type: orders.stores_agreement_rejected
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      reason: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_shipment_sent:
+    type: orders.stores_shipment_sent
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      parcel_items: { type: list, required: false, items: { name: string, quantity: integer or string } }
+      supplier: { type: string, required: false }
+      carrier: { type: string, required: false }
+      tracking: { type: string, required: false }
+      tracking_url: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_shipment_updated:
+    type: orders.stores_shipment_updated
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      parcel_items: { type: list, required: false, items: { name: string, quantity: integer or string } }
+      supplier: { type: string, required: false }
+      carrier: { type: string, required: false }
+      tracking: { type: string, required: false }
+      tracking_url: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_request_delivered:
+    type: orders.stores_request_delivered
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      pro_bono: { type: boolean, required: true }
+      link: { type: string, required: true }
+  stores_probono_rejected:
+    type: orders.stores_probono_rejected
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      reason: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_request_cancelled:
+    type: orders.stores_request_cancelled
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      reason: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_request_cancelled_staff:
+    type: orders.stores_request_cancelled_staff
+    priority: normal
+    audience: staff:cancellation
+    data:
+      request_id: { type: string, required: true }
+      reason: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_quote_declined:
+    type: orders.stores_quote_declined
+    priority: normal
+    audience: staff:cancellation
+    data:
+      request_id: { type: string, required: true }
+      reason: { type: string, required: false }
+      link: { type: string, required: true }
+  stores_signed_agreement_received:
+    type: orders.stores_signed_agreement_received
+    priority: normal
+    audience: staff:order
+    data:
+      request_id: { type: string, required: true }
+      link: { type: string, required: true }
+  stores_payment_proof_received:
+    type: orders.stores_payment_proof_received
+    priority: normal
+    audience: staff:order
+    data:
+      request_id: { type: string, required: true }
+      link: { type: string, required: true }
+  stores_invoice_ready:
+    type: invoices.stores_invoice_ready
+    priority: normal
+    audience: customer
+    data:
+      request_id: { type: string, required: true }
+      commercial: { type: boolean, required: true }
+      number: { type: string, required: false }
+      revision: { type: integer, required: true }
+      link: { type: string, required: true }
+  stores_invoice_created_staff:
+    type: invoices.stores_invoice_created_staff
+    priority: normal
+    audience: staff:invoice
+    data:
+      request_id: { type: string, required: true }
+      commercial: { type: boolean, required: true }
+      number: { type: string, required: false }
+      revision: { type: integer, required: true }
+      link: { type: string, required: true }
+  stores_invoice_generated_staff:
+    type: invoices.stores_invoice_generated_staff
+    priority: normal
+    audience: staff:invoice
+    data:
+      request_id: { type: string, required: true }
+      link: { type: string, required: true }
+  stores_stock_low:
+    type: alerts.stores_stock_low
+    priority: normal
+    audience: staff:lowStock
+    data:
+      product_id: { type: string, required: true }
+      available: { type: integer or string, required: true }
+      threshold: { type: integer or string, required: true }
+      link: { type: string, required: true }
+  stores_reservation_failed:
+    type: alerts.stores_reservation_failed
+    priority: normal
+    audience: staff:order
+    data:
+      request_id: { type: string, required: true }
+      short_lines: { type: list, required: false, items: { line_id: string, available: integer or string, requested: integer or string } }
+      link: { type: string, required: true }

@@ -88,6 +88,19 @@ channels:
     description: Security-relevant actions from every service → identity-svc auditlog. Key = entity id. Retention 30 d.
     messages:
       auditRecorded: { $ref: '#/components/messages/auditRecorded' }
+  notifyOutbound:
+    address: notify.outbound
+    description: |
+      One event per mail, for the suite's mail service (notification-svc with `NOTIFY_MODE=suite`; nothing is
+      written in the default `smtp` mode). Key = the recipient's account id. NOT the standard envelope: the
+      message is the mail service's own flat shape, so it is defined inline here and has no file in
+      packages/event-schemas. Stores only writes this topic (no retry or DLQ topic of its own).
+    messages:
+      suiteMail:
+        name: notify.outbound
+        title: A mail to send
+        contentType: application/json
+        payload: { $ref: '#/components/schemas/SuiteMail' }
 
 operations:
   identityPublishes:
@@ -156,6 +169,10 @@ operations:
   catalogConsumesMedia:
     action: receive
     channel: { $ref: '#/channels/mediaResults' }
+  notificationPublishesMail:
+    action: send
+    channel: { $ref: '#/channels/notifyOutbound' }
+    summary: notification-svc (suite mode) → the suite's mail service, which looks up the address, renders and sends
   servicesPublishAudit:
     action: send
     channel: { $ref: '#/channels/auditEvents' }
@@ -183,6 +200,26 @@ components:
         correlationId: { type: string }
         actorId: { type: [string, 'null'] }
         payload: { type: object }
+    SuiteMail:
+      type: object
+      description: |
+        The 17 routes that still mail (12 order, 2 document, 2 stock, `user.erasure_requested`) as 21 templates;
+        the 7 account routes write nothing (the suite's sign-in service sends those itself). A retry or a replay
+        writes the same `event_id`, and the mail service drops a duplicate id. `channels` is left out on
+        purpose: each person's preferences choose.
+      required: [event_id, type, recipients, template, data, priority]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, format: uuid, description: 'UUIDv5 of the source `eventId`, the route (event type and template) and the recipient' }
+        type: { type: string, pattern: '^(account|orders|invoices|alerts)\.stores_[a-z0-9_]+$', description: '`<category>.<template>`' }
+        recipients:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items: { type: string, format: uuid, description: 'Account id of the suite''s sign-in service; never an email address' }
+        template: { type: string, pattern: '^stores_[a-z0-9_]+$' }
+        data: { type: object, description: 'Exactly the keys of the template (services/notification-svc/tests/suite_mail_contract.yaml), every key every time, display-ready; no email address' }
+        priority: { type: string, enum: [normal] }
     Actor:
       type: object
       required: [id, role]
