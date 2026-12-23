@@ -178,12 +178,14 @@ jobs:
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
       - uses: actions/setup-python@v5
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      # GHSA-rr9w-vmjp-9cg9 (Pillow 13.0.0, no fixed release yet, 2026-12-23): ImageMath integer divide crash.
+      # No service uses ImageMath; older Pillow has more advisories. Remove the ignore when a fix ships.
       - name: Bandit + pip-audit
         run: |
           pip install bandit pip-audit
           bandit -q -r packages services -x '*/tests/*'
           pip-audit -r requirements-dev.txt
-          pip install -e packages/py-common -e services/hello-svc -e services/identity-svc -e services/catalog-svc -e services/media-worker -e services/inventory-svc -e services/order-svc -e services/document-svc -e services/notification-svc && pip-audit --skip-editable
+          pip install -e packages/py-common -e services/hello-svc -e services/identity-svc -e services/catalog-svc -e services/media-worker -e services/inventory-svc -e services/order-svc -e services/document-svc -e services/notification-svc && pip-audit --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: Semgrep
         run: pipx run semgrep scan --config p/python --config p/owasp-top-ten --error packages services
 
