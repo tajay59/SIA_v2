@@ -22,13 +22,15 @@ from cimh_common.testing import AsyncMongoMock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "suite"))
-import signin  # noqa: E402  (a script beside the packages, found by the line above)
+import signin  # noqa: E402  (scripts beside the packages, found by the line above)
+from mobile_journey import Journey  # noqa: E402
 
 CONTRACT: dict[str, Any] = yaml.safe_load(
     (ROOT / "services/identity-svc/tests/suite_registrations_contract.yaml").read_text(encoding="utf-8")
 )
 CLIENTS = ("stores", "sia", "stores-identity", "stores-catalog", "stores-order", "stores-document")
 SHOP, SIA = "http://localhost:18101", "http://localhost:18103"
+ISSUER = "http://localhost:18200"
 API = "/api/identity/v1"
 BACKCHANNEL = f"{SHOP}{API}/auth/backchannel-logout"
 
@@ -412,7 +414,10 @@ def test_identity_decides_on_sign_ups_through_it(suite: Suite) -> None:
     body = {"newOrganisationName": "Pending Bureau", "role": "user"}
     r = browser.post(f"{API}/admin/registrations/{waiting['id']}/approve", json=body, headers=auth)
     assert r.status_code == 200, r.text
-    assert suite.sign_in("shop", "pending")[1] == f"{SHOP}/back"
+    customer, landed = suite.sign_in("shop", "pending")
+    assert landed == f"{SHOP}/back"
+    me = customer.get(f"{API}/me", headers=suite.bearer(customer, "shop")).json()
+    assert (me["role"], me["organisationName"]) == ("user", "Pending Bureau")
     late = suite.site.post("/test/registrations", json={"name": "Lee Late", "app": "sia"}).json()["id"]
     reason = {"reason": "Not known here"}
     r = browser.post(f"{API}/admin/registrations/{late}/reject", json=reason, headers=auth)
@@ -444,3 +449,40 @@ def test_signing_out_leads_to_its_page_and_ends_the_session_there(suite: Suite) 
     assert (r.status_code, "You are signed out" in r.text) == (200, True)
     assert f'href="{SHOP}/"' in r.text
     assert suite.site.get("/test/state").json()["sessions"] == []
+
+
+# ------------------------------------------------------------------------------------------ SIA Mobile's journey
+
+
+def phone(suite: Suite) -> httpx.Client:
+    """A client that reaches both services, with the gateway's session check in front of the API."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        headers = {k: v for k, v in request.headers.items() if k in ("authorization", "cookie", "content-type")}
+        if url.startswith(ISSUER):
+            r = suite.site.request(request.method, url, content=request.content, headers=headers)
+        else:
+            browser = TestClient(suite.identity, base_url=SIA, follow_redirects=False)
+            if not request.url.path.startswith(f"{API}/auth/"):
+                asked = {**headers, "X-Session-App": "sia", "X-Original-Method": request.method}
+                r = browser.get(f"{API}/internal/session", headers=asked)
+                if r.status_code != 204:
+                    return httpx.Response(r.status_code, content=r.content)
+                headers = {"authorization": r.headers["X-Session-Authorization"]}
+            r = browser.request(request.method, url, content=request.content, headers=headers)
+        return httpx.Response(r.status_code, headers=r.headers.multi_items(), content=r.content)
+
+    return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_the_mobile_journey_passes(suite: Suite, capsys: pytest.CaptureFixture[str]) -> None:
+    assert Journey(phone(suite), SIA, ISSUER).run() == 0, capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "ok    the handle is dead" in out
+    assert "FAIL  " not in out
+
+
+def test_the_mobile_journey_fails_loudly(suite: Suite, capsys: pytest.CaptureFixture[str]) -> None:
+    assert Journey(phone(suite), SIA, ISSUER, "client").run() == 1
+    assert "FAIL  it carries a code: access_denied" in capsys.readouterr().out
