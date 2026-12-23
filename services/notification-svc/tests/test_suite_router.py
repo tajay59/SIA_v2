@@ -674,7 +674,13 @@ def test_the_account_cases_cover_the_seven_routes() -> None:
 def test_account_routes_write_nothing_and_claim_no_code(etype: str, payload: dict[str, Any]) -> None:
     calls: list[str] = []
     transport = httpx.MockTransport(lambda request: calls.append(request.url.path) or httpx.Response(500))
-    s = Settings(shop_url=SHOP, sia_url=SIA, notify_mode="suite", service_secret="s")
+    s = Settings(
+        shop_url=SHOP,
+        sia_url=SIA,
+        notify_mode="suite",
+        service_secret="s",
+        service_token_url="http://signin:8000/token",
+    )
     redis, producer = fakeredis.aioredis.FakeRedis(), FakeProducer()
     target = make_target(s, redis, producer, HttpDirectory(s, redis, transport=transport))
     assert isinstance(target, SuiteRouter)
@@ -838,8 +844,17 @@ def test_an_unknown_notify_mode_stops_the_start(monkeypatch: pytest.MonkeyPatch)
 def test_the_mode_picks_who_handles_the_events() -> None:
     redis, producer = fakeredis.aioredis.FakeRedis(), FakeProducer()
     assert Settings().notify_mode == "smtp"
-    assert isinstance(make_target(Settings(), redis, producer), Notifier)
-    target = make_target(Settings(notify_mode="suite", notify_topic="t.out"), redis, producer)
+    assert isinstance(
+        make_target(Settings(service_secret="s", service_token_url="http://signin:8000/token"), redis, producer),
+        Notifier,
+    )
+    target = make_target(
+        Settings(
+            notify_mode="suite", notify_topic="t.out", service_secret="s", service_token_url="http://signin:8000/token"
+        ),
+        redis,
+        producer,
+    )
     assert isinstance(target, SuiteRouter)
     assert isinstance(target.publisher, KafkaPublisher)
     assert target.publisher.topic == "t.out"
@@ -870,11 +885,12 @@ def test_staff_lists_are_read_as_account_ids_from_the_same_cache() -> None:
             {"accountId": ORDERS, "email": "o@cimh.edu.bb"},
             {"email": "old-entry@cimh.edu.bb"},
         ]
+        if request.url.path == "/token":
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 300})
         return httpx.Response(200, json={"order": members, "invoice": []})
 
-    d = HttpDirectory(
-        Settings(service_secret="s"), fakeredis.aioredis.FakeRedis(), transport=httpx.MockTransport(handler)
-    )
+    s = Settings(service_secret="s", service_token_url="http://signin:8000/token")
+    d = HttpDirectory(s, fakeredis.aioredis.FakeRedis(), transport=httpx.MockTransport(handler))
 
     async def go() -> None:
         assert await d.staff_accounts("order") == sorted([ORDERS, ADMIN1])
