@@ -36,7 +36,7 @@ from cimh_common.outbox import EventEnvelope
 
 from . import pdfs
 from .clients import AUDIT_TOPIC, TOPIC, Orders, Publisher
-from .files import EXT, FileStore, Scanner, ScannerDown, pdf_pages, reencode, safe_name, sniff
+from .files import EXT, FileStore, GridFileStore, Scanner, ScannerDown, pdf_pages, reencode, safe_name, sniff
 
 log = logging.getLogger("document")
 
@@ -72,7 +72,7 @@ def actor(p: Principal) -> dict[str, Any]:
 class DocumentService:
     def __init__(
         self,
-        files: FileStore,
+        files: FileStore | GridFileStore,
         orders: Orders,
         publisher: Publisher,
         scanner: Scanner,
@@ -103,7 +103,7 @@ class DocumentService:
                 503, "DEPENDENCY_UNAVAILABLE", "Virus scanning is unavailable; try again shortly"
             ) from exc
         if found:
-            self.files.quarantine(fid, data, {"id": fid, "requestId": rid, "kind": kind, "signature": found,
+            await self.files.quarantine(fid, data, {"id": fid, "requestId": rid, "kind": kind, "signature": found,
                                               "by": p.sub, "at": now().isoformat(), "name": filename})  # fmt: skip
             log.warning("upload quarantined", extra={"fileId": fid, "requestId": rid, "signature": found})
             self.on_event("malware_detected", p.role)
@@ -135,11 +135,11 @@ class DocumentService:
         }
         if kind == "signed_agreement" and isinstance(acc.get("quoteVersion"), int):
             meta["quoteVersion"] = acc["quoteVersion"]
-        self.files.save(meta, data)
+        await self.files.save(meta, data)
         try:
             await self._emit("document.uploaded", meta, cid, p.sub)
         except ProblemError:
-            self.files.remove(meta)
+            await self.files.remove(meta)
             raise
         try:
             await self.orders.attach(rid, meta)
@@ -172,7 +172,7 @@ class DocumentService:
     # ------------------------------------------------------------------ download / delete
 
     async def download(self, p: Principal, fid: str) -> tuple[dict[str, Any], str]:
-        meta = self.files.meta(fid)
+        meta = await self.files.meta(fid)
         if meta is None or meta.get("deleted"):
             raise not_found("No file with this id")
         if not p.is_staff:
@@ -185,7 +185,7 @@ class DocumentService:
         return meta, self.files.rel_path(meta)
 
     async def delete(self, p: Principal, fid: str, reason: str, cid: str) -> None:
-        meta = self.files.meta(fid)
+        meta = await self.files.meta(fid)
         if meta is None or meta.get("deleted"):
             raise not_found("No file with this id")
         if meta.get("generated"):
@@ -193,7 +193,7 @@ class DocumentService:
         meta |= {"deleted": True, "deletedBy": actor(p), "deletedAt": now().isoformat(), "deletedReason": reason}
         payload = {"orderId": meta["requestId"], "fileId": fid, "reason": reason}
         await self.publisher.publish(TOPIC, meta["requestId"], self._event("document.deleted", payload, cid, p.sub))
-        self.files.write_meta(meta)
+        await self.files.write_meta(meta)
         await self._audit(p, "file.deleted", fid, cid, requestId=meta["requestId"], reason=reason)
 
     # ------------------------------------------------------------------ generated
@@ -204,7 +204,7 @@ class DocumentService:
         fid = "FIL" + secrets.token_hex(16)
         data = await asyncio.to_thread(pdfs.labels, product_id, name, barcodes)
         meta = self._generated_meta(fid, None, "labels", f"Labels-{product_id}.pdf", data, p.sub)
-        self.files.save(meta, data)
+        await self.files.save(meta, data)
         return public(meta)
 
     async def generate(
@@ -232,7 +232,7 @@ class DocumentService:
         meta = self._generated_meta(fid, rid, kind, name, data, "system")
         if quote_version is not None:
             meta["quoteVersion"] = quote_version
-        self.files.save(meta, data)
+        await self.files.save(meta, data)
         extra = {"customer": req["customer"]} if isinstance(req.get("customer"), str) else {}
         await self._emit("document.generated", meta, event.correlationId, event.actorId, **extra)
         return public(meta)
@@ -300,13 +300,13 @@ class DocumentService:
         new_rev = 1 if rev is None else rev + 1
         data = await asyncio.to_thread(pdfs.built_invoice, req, body | {"rev": new_rev})
         meta = self._invoice_meta("FIL" + secrets.token_hex(16), rid, kind, body["number"], new_rev, data, actor(p))
-        self.files.save(meta, data)
+        await self.files.save(meta, data)
         try:
             out = await self.orders.record_invoice(rid, kind, self._record_body(body, rev, "STAFF", actor(p), meta))
         except ProblemError:
-            self.files.remove(meta)
+            await self.files.remove(meta)
             raise
-        self._mark_old(out.get("replacedFileId"), {"replaced": True, "replacedBy": meta["id"]})
+        await self._mark_old(out.get("replacedFileId"), {"replaced": True, "replacedBy": meta["id"]})
         notify = {"customer": bool(body.get("emailCustomer")), "staff": bool(body.get("emailStaff"))}
         extra: dict[str, Any] = {"notify": notify, "number": body["number"], "rev": new_rev}
         if isinstance(req.get("customer"), str):
@@ -328,7 +328,7 @@ class DocumentService:
         out = await self.orders.void_invoice(rid, kind, body)
         fid = out.get("voidedFileId")
         flags = {"voided": True, "voidedBy": actor(p), "voidedAt": now().isoformat(), "voidedReason": reason}
-        self._mark_old(fid, flags)
+        await self._mark_old(fid, flags)
         await self._audit(
             p, f"{kind}.voided", fid or rid, cid, requestId=rid, number=out.get("number"), rev=out.get("rev"),
             reason=reason,
@@ -351,7 +351,7 @@ class DocumentService:
         voided = any(v.get("kind") == kind for v in req.get("voidedInvoices") or [])
         meta: dict[str, Any] | None = None
         if cur or voided:
-            meta = self.files.meta(fid) if cur and cur.get("fileId") == fid else None
+            meta = await self.files.meta(fid) if cur and cur.get("fileId") == fid else None
             if meta is None:
                 log.info("invoice already on the request; none generated", extra={"requestId": rid, "kind": kind})
                 return None
@@ -366,14 +366,14 @@ class DocumentService:
                 data["number"] = number
                 pdf = await asyncio.to_thread(pdfs.built_invoice, req, data | {"rev": 1})
                 meta = self._invoice_meta(fid, rid, kind, number, 1, pdf, SYSTEM_ACTOR)
-                self.files.save(meta, pdf)
+                await self.files.save(meta, pdf)
                 try:
                     await self.orders.record_invoice(
                         rid, kind, self._record_body(data, None, "AUTO", SYSTEM_ACTOR, meta)
                     )
                     break
                 except ProblemError as exc:
-                    self.files.remove(meta)
+                    await self.files.remove(meta)
                     meta = None
                     if exc.code == "INVOICE_EXISTS":
                         return None
@@ -417,11 +417,11 @@ class DocumentService:
             meta["uploadedBy"] = by
         return meta | {"number": number, "rev": rev}
 
-    def _mark_old(self, fid: str | None, flags: dict[str, Any]) -> None:
+    async def _mark_old(self, fid: str | None, flags: dict[str, Any]) -> None:
         """Flag an earlier invoice PDF on its sidecar (replaced / voided): customers can no longer download it."""
-        old = self.files.meta(fid) if fid else None
+        old = await self.files.meta(fid) if fid else None
         if old is not None:
-            self.files.write_meta(old | flags)
+            await self.files.write_meta(old | flags)
 
     @staticmethod
     def _generated_meta(fid: str, rid: str | None, kind: str, name: str, data: bytes, by: str) -> dict[str, Any]:

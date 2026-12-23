@@ -10,7 +10,6 @@ import contextlib
 import json
 import secrets
 import time
-from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -20,10 +19,12 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 from cimh_common.auth import ACCESS_COOKIE, Principal, cookie_values
 from cimh_common.authz import optional_principal, require_admin
+from cimh_common.blobs import BlobStore
 from cimh_common.errors import ProblemError, forbidden, unauthorized
 
 from .announcements import AnnouncementService, Client, PushHub
 from .api import IfMatch, cid, if_match, image_ext, with_etag
+from .media import drop_renditions
 
 PING_SECONDS = 25
 MAX_FRAME = 1024
@@ -163,20 +164,17 @@ async def upload_image(
     ext = image_ext(data[:16])
     if ext is None:
         raise ProblemError(422, "UNSUPPORTED_MEDIA_TYPE", "Only JPEG, PNG and WebP images are accepted")
-    media = Path(s.media_root)
-    incoming = media / "incoming"
-    incoming.mkdir(parents=True, exist_ok=True)
-    path = incoming / f"{secrets.token_hex(16)}{ext}"
-    path.write_bytes(data)
+    incoming: BlobStore = request.app.state.incoming
+    name = f"{secrets.token_hex(16)}{ext}"
+    await incoming.put(name, data)
     try:
-        out = await ann(request).queue_image(me, f"incoming/{path.name}", cid(request))
+        out = await ann(request).queue_image(me, f"incoming/{name}", cid(request))
     except Exception:
-        path.unlink(missing_ok=True)
+        await incoming.delete(name)
         raise
     # Uploads nobody used (and images of announcements that ran out) go now, with their files.
     for fid in await ann(request).drop_stale_images():
-        for f in (media / "public" / "announcements").glob(f"{fid}*.webp"):
-            f.unlink(missing_ok=True)
+        await drop_renditions(request.app.state.public, "announcements", fid)
     return out
 
 

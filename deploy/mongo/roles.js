@@ -29,6 +29,15 @@ const OWN = {
   order: ["orders", "idempotency_order", "locks_order"],
 };
 const READ_ONLY_VIEWS = { catalog: ["xuser"] };
+// FILE_STORE=gridfs: one GridFS bucket per file area, each two collections. catalog-svc writes originals to
+// `files_incoming` and reads/removes processed images in `files_public`; media-worker reads and removes
+// `files_incoming` and writes `files_public`; document-svc owns `files_protected` and the `files_meta` records.
+const bucket = (name) => [`${name}.files`, `${name}.chunks`];
+const FILES = {
+  catalog: [...bucket("files_incoming"), ...bucket("files_public")],
+  document: [...bucket("files_protected"), "files_meta"],
+  media: [...bucket("files_incoming"), ...bucket("files_public")],
+};
 const RW = ["find", "insert", "update", "remove", "createIndex", "dropIndex", "listIndexes", "collStats",
             "changeStream", "bypassDocumentValidation"];
 
@@ -39,6 +48,23 @@ function upsertRole(name, privileges, roles) {
 function upsertUser(user, pwd, roles) {
   if (admin.getUser(user)) admin.updateUser(user, { pwd, roles });
   else admin.createUser({ user, pwd, roles });
+}
+
+// document-svc and media-worker use MongoDB only for files: their users are made when their password exists
+// (secrets `mongo_svc_document`, `mongo_svc_media`), so installations on the file volume need neither.
+for (const svc of Object.keys(FILES)) {
+  if (svc in OWN) {
+    OWN[svc] = [...OWN[svc], ...FILES[svc]];
+    continue;
+  }
+  let known = true;
+  try {
+    known = Boolean(secret(`mongo_svc_${svc}`));
+  } catch (e) {
+    known = false;
+  }
+  if (known) OWN[svc] = FILES[svc];
+  else print(`user svc_${svc}: skipped (no mongo_svc_${svc} secret; only needed with FILE_STORE=gridfs)`);
 }
 
 for (const [svc, colls] of Object.entries(OWN)) {

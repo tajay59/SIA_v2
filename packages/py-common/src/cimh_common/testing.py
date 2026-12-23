@@ -214,3 +214,153 @@ class TokenMint:
 
     def bearer(self, role: str, sub: str = "USR1", **kwargs: Any) -> dict[str, str]:
         return {"Authorization": "Bearer " + self.token(role, sub, **kwargs)}
+
+
+class _FakeGridOut:
+    """One stored file, as `AsyncGridOut` shows it (the few members `GridBlobs` uses)."""
+
+    def __init__(self, doc: dict[str, Any]) -> None:
+        self._id = doc["_id"]
+        self.filename: str = doc["filename"]
+        self.length: int = len(doc["data"])
+        self.metadata: dict[str, Any] | None = doc.get("metadata")
+        self.upload_date = doc["uploadDate"]
+        self._data: bytes = doc["data"]
+        self._pos = 0
+
+    async def read(self, size: int = -1) -> bytes:
+        end = len(self._data) if size < 0 else min(len(self._data), self._pos + size)
+        piece = self._data[self._pos : end]
+        self._pos = end
+        return piece
+
+    async def seek(self, pos: int, whence: int = 0) -> int:
+        self._pos = max(0, min(len(self._data), pos))
+        return self._pos
+
+
+class _FakeGridCursor:
+    def __init__(self, docs: list[dict[str, Any]]) -> None:
+        self._docs = docs
+
+    def sort(self, *_: Any, **__: Any) -> _FakeGridCursor:
+        self._docs.sort(key=lambda d: d["seq"], reverse=True)  # newest first, the only order asked for
+        return self
+
+    def limit(self, n: int) -> _FakeGridCursor:
+        self._docs = self._docs[:n]
+        return self
+
+    def __aiter__(self) -> _FakeGridCursor:
+        self._it = iter(self._docs)
+        return self
+
+    async def __anext__(self) -> _FakeGridOut:
+        try:
+            return _FakeGridOut(next(self._it))
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+
+class FakeGridBucket:
+    """In-memory stand-in for `gridfs.AsyncGridFSBucket` (the driver refuses a mongomock database). Like the
+    real bucket, a second upload of a name is a new revision; `tests/integration` runs the same checks on MongoDB."""
+
+    def __init__(self) -> None:
+        self.docs: dict[int, dict[str, Any]] = {}
+        self._seq = 0
+
+    async def upload_from_stream(self, filename: str, source: Any, metadata: dict[str, Any] | None = None) -> int:
+        from datetime import datetime
+
+        from bson.tz_util import utc  # what the driver puts on dates it reads: not `datetime.UTC` itself
+
+        self._seq += 1
+        self.docs[self._seq] = {
+            "_id": self._seq,
+            "seq": self._seq,
+            "filename": filename,
+            "data": bytes(source.read()),
+            "metadata": dict(metadata) if metadata is not None else None,
+            "uploadDate": datetime.now(utc),
+        }
+        return self._seq
+
+    def find(self, query: dict[str, Any]) -> _FakeGridCursor:
+        import re
+
+        want = query["filename"]
+        if isinstance(want, dict):
+            pattern = re.compile(want["$regex"])
+            docs = [d for d in self.docs.values() if pattern.search(d["filename"])]
+        else:
+            docs = [d for d in self.docs.values() if d["filename"] == want]
+        return _FakeGridCursor(sorted(docs, key=lambda d: d["seq"]))
+
+    async def delete(self, file_id: Any) -> None:
+        from gridfs.errors import NoFile
+
+        if self.docs.pop(file_id, None) is None:
+            raise NoFile(f"no file with id {file_id!r}")
+
+    def filenames(self) -> list[str]:
+        return sorted(d["filename"] for d in self.docs.values())
+
+
+async def blob_store_contract(store: Any) -> None:
+    """What every `cimh_common.blobs.BlobStore` must do. Run against the volume, the fake bucket (unit tests) and
+    a real GridFS bucket (integration), so the three cannot drift apart. Raises AssertionError on a difference."""
+    from datetime import UTC
+
+    def same(got: Any, want: Any, what: str) -> None:
+        if got != want:
+            raise AssertionError(f"{what}: {got!r} != {want!r}")
+
+    async def part(name: str, *span: int) -> bytes:
+        return b"".join([p async for p in store.stream(name, *span)])
+
+    body = bytes(range(256)) * 40  # 10,240 bytes
+    one = "orders/R1/a.pdf"
+    same(await store.read(one), None, "read of an unknown name")
+    same(await store.info(one), None, "info of an unknown name")
+    same(await part(one), b"", "stream of an unknown name")
+    same(await store.delete(one), False, "delete of an unknown name")
+
+    await store.put(one, body, content_type="application/pdf")
+    same(await store.read(one), body, "read")
+    info = await store.info(one)
+    same((info.name, info.length), (one, len(body)), "info")
+    same(bool(info.etag), True, "etag present")
+    same(info.modified.tzinfo, UTC, "modified is in standard UTC")
+    same(await part(one), body, "whole stream")
+    same(await part(one, 100, 299), body[100:300], "inner range")
+    same(await part(one, 10_000), body[10_000:], "open-ended range")
+    same(await part(one, 5, 5), body[5:6], "one byte")
+    same(await part(one, 10_200, 99_999), body[10_200:], "range past the end")
+
+    # A name holds one file: writing it again replaces the bytes and leaves nothing of the first.
+    await store.put(one, b"second")
+    same(await store.read(one), b"second", "read after replace")
+    same((await store.info(one)).length, 6, "length after replace")
+    same(await store.names("orders/R1/"), [one], "names after replace")
+
+    await store.put("orders/R1/b@800.webp", b"b")
+    await store.put("orders/R10/c.pdf", b"c")
+    await store.put("labels/l.pdf", b"l")
+    same(await store.names("orders/R1/"), [one, "orders/R1/b@800.webp"], "names in a folder")
+    same(await store.names("orders/R1/b"), ["orders/R1/b@800.webp"], "names by file prefix")
+    same(await store.names("orders/"), [one, "orders/R1/b@800.webp", "orders/R10/c.pdf"], "names below a folder")
+    same(await store.names("nothing/here"), [], "names of nothing")
+
+    same(await store.delete(one), True, "delete")
+    same(await store.delete(one), False, "second delete")
+    same(await store.read(one), None, "read after delete")
+    same(await store.read("labels/l.pdf"), b"l", "other files stay")
+    same(await store.ready(), True, "ready")
+
+    for bad in ("../x", "a/../b", "/abs", "a//b", ".hidden", "a\\b", ""):
+        try:
+            await store.put(bad, b"x")
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad!r} was accepted")

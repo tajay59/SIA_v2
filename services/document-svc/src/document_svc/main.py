@@ -10,13 +10,14 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
+from cimh_common.blobs import GRIDFS, file_store_mode, mongo_db
 from cimh_common.clients import tokens_from_env
 from cimh_common.redis_client import redis_client
 
 from .api import router
 from .clients import HttpOrders, KafkaPublisher, Orders, Publisher
 from .config import Settings
-from .files import ClamdScanner, FileStore, NoScanner, Scanner
+from .files import ClamdScanner, FileStore, GridFileStore, NoScanner, Scanner, open_file_store
 from .service import DocumentService
 
 BASE = "/api/documents/v1"
@@ -31,6 +32,7 @@ def build_app(
     directory: Directory | None = None,
     publisher: Publisher | None = None,
     scanner: Scanner | None = None,
+    files: FileStore | GridFileStore | None = None,
     configure_logs: bool = True,
 ) -> FastAPI:
     s = settings or Settings.from_env()
@@ -60,22 +62,23 @@ def build_app(
     if scanner is None:
         scanner = ClamdScanner(s.clamd_host, s.clamd_port) if s.scan_enabled else NoScanner()
 
-    files = FileStore(s.data_dir)
-
-    async def volume_ok() -> bool:
-        return (files.root / "protected").is_dir() or files.root.is_dir()
+    if files is None:
+        db = mongo_db(s.mongo_url, s.db_name) if file_store_mode(s.file_store) == GRIDFS else None
+        files = open_file_store(s.file_store, root=s.data_dir, db=db)
+    store = files
 
     app = create_app(
         "document-svc",
         version=os.environ.get("APP_VERSION", "0.1.0"),
         token_verifier=token_verifier,
         directory=directory,
-        readiness_checks={"volume": volume_ok, "scanner": scanner.ready},
+        readiness_checks={("files" if store.streams else "volume"): store.ready, "scanner": scanner.ready},
         configure_logs=configure_logs,
     )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
+        await store.ensure()
         if kafka is not None:
             await kafka.start()
         try:

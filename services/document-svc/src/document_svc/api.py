@@ -7,14 +7,16 @@ from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from cimh_common.auth import Principal
 from cimh_common.authz import current_principal, require_scope, require_staff
+from cimh_common.blobs import http_date, parse_range
 from cimh_common.clients import LABELS_WRITE
-from cimh_common.errors import ProblemError
+from cimh_common.errors import ProblemError, forbidden, not_found
 
+from .files import GridFileStore
 from .service import DocumentService
 
 router = APIRouter()
@@ -93,10 +95,40 @@ async def download(
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
     }
+    store = svc(request).files
+    if isinstance(store, GridFileStore):  # FILE_STORE=gridfs: the bytes are in MongoDB, streamed after the check above
+        return await _stream(request, store, meta, headers)
     if request.app.state.settings.serve_direct:  # dev only: no nginx in front
-        return FileResponse(svc(request).files.root / rel, media_type=meta["mime"], headers=headers)
+        return FileResponse(store.root / rel, media_type=meta["mime"], headers=headers)
     headers["X-Accel-Redirect"] = "/_protected/" + rel.removeprefix("protected/")
     return Response(status_code=200, media_type=meta["mime"], headers=headers)
+
+
+async def _stream(request: Request, store: GridFileStore, meta: dict[str, Any], headers: dict[str, str]) -> Response:
+    """What nginx does with a file on the volume: the whole file, or one byte range (206; 416 when it cannot be
+    met), with a validator so a viewer can resume. Several ranges at once are answered with the whole file."""
+    info = await store.info(meta)
+    if info is None:  # a record without its bytes: the same answer as no file
+        raise not_found("No file with this id")
+    etag = f'"{info.etag}"'
+    headers |= {
+        "Accept-Ranges": "bytes",
+        "ETag": etag,
+        "Last-Modified": http_date(info.modified),
+    }
+    wanted = parse_range(request.headers.get("range"), info.length)
+    if_range = request.headers.get("if-range")
+    if if_range is not None and if_range.strip() != etag:
+        wanted = None  # the client's copy is of another file: send it all
+    if wanted is False:
+        headers["Content-Range"] = f"bytes */{info.length}"
+        return Response(status_code=416, headers=headers)
+    if isinstance(wanted, tuple):
+        first, last = wanted
+        headers |= {"Content-Range": f"bytes {first}-{last}/{info.length}", "Content-Length": str(last - first + 1)}
+        return StreamingResponse(store.stream(meta, first, last), 206, media_type=meta["mime"], headers=headers)
+    headers["Content-Length"] = str(info.length)
+    return StreamingResponse(store.stream(meta), media_type=meta["mime"], headers=headers)
 
 
 @router.delete("/files/{fileId}", status_code=204, tags=["files"])

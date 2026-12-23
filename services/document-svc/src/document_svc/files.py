@@ -5,6 +5,9 @@ Layout (BSD §2):
     protected/labels/<fileId>.pdf               unit-label batches
     protected/meta/<fileId>.json                metadata sidecar (document-svc owns no collection)
     quarantine/<fileId>.bin (+ .json)           infected uploads; never served, kept for staff to inspect
+
+`FILE_STORE=gridfs` keeps the same files in MongoDB instead (`GridFileStore`): the bytes in the protected GridFS
+bucket, the metadata in the `files_meta` collection.
 """
 
 from __future__ import annotations
@@ -15,10 +18,13 @@ import json
 import os
 import re
 import struct
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Protocol
 
 from PIL import Image
+
+from cimh_common.blobs import GRIDFS, BlobInfo, BlobStore, ensure_bucket_indexes, file_store_mode, open_blobs
 
 EXT = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 _ID = re.compile(r"^FIL[0-9A-Za-z]{10,40}$")
@@ -73,17 +79,25 @@ def valid_file_id(fid: str) -> bool:
     return bool(_ID.match(fid))
 
 
+def _rel_path(meta: dict[str, Any]) -> str:
+    ext = EXT.get(meta["mime"], "bin")
+    if meta.get("requestId"):
+        if not _REQ.match(meta["requestId"]):
+            raise ValueError("bad request id")
+        return f"protected/orders/{meta['requestId']}/{meta['id']}.{ext}"
+    return f"protected/labels/{meta['id']}.{ext}"
+
+
 class FileStore:
+    """`FILE_STORE=local` (default): bytes and metadata sidecars on the file volume."""
+
+    streams = False  # the gateway reads the bytes from the volume (X-Accel-Redirect), or SERVE_DIRECT in dev
+
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
 
     def rel_path(self, meta: dict[str, Any]) -> str:
-        ext = EXT.get(meta["mime"], "bin")
-        if meta.get("requestId"):
-            if not _REQ.match(meta["requestId"]):
-                raise ValueError("bad request id")
-            return f"protected/orders/{meta['requestId']}/{meta['id']}.{ext}"
-        return f"protected/labels/{meta['id']}.{ext}"
+        return _rel_path(meta)
 
     def _meta_path(self, fid: str) -> Path:
         return self.root / "protected" / "meta" / f"{fid}.json"
@@ -98,15 +112,21 @@ class FileStore:
             os.fsync(fh.fileno())
         os.replace(tmp, path)
 
-    def save(self, meta: dict[str, Any], data: bytes) -> None:
+    async def ensure(self) -> None:
+        """Nothing to prepare on the volume."""
+
+    async def ready(self) -> bool:
+        return (self.root / "protected").is_dir() or self.root.is_dir()
+
+    async def save(self, meta: dict[str, Any], data: bytes) -> None:
         """Bytes first, then the sidecar: a file is visible only once both are complete."""
         self._atomic(self.root / self.rel_path(meta), data)
-        self.write_meta(meta)
+        await self.write_meta(meta)
 
-    def write_meta(self, meta: dict[str, Any]) -> None:
+    async def write_meta(self, meta: dict[str, Any]) -> None:
         self._atomic(self._meta_path(meta["id"]), json.dumps(meta, default=str).encode())
 
-    def meta(self, fid: str) -> dict[str, Any] | None:
+    async def meta(self, fid: str) -> dict[str, Any] | None:
         if not valid_file_id(fid):
             return None
         try:
@@ -115,14 +135,95 @@ class FileStore:
             return None
         return out
 
-    def remove(self, meta: dict[str, Any]) -> None:
+    async def remove(self, meta: dict[str, Any]) -> None:
         for p in (self.root / self.rel_path(meta), self._meta_path(meta["id"])):
             p.unlink(missing_ok=True)
 
-    def quarantine(self, fid: str, data: bytes, info: dict[str, Any]) -> None:
+    async def quarantine(self, fid: str, data: bytes, info: dict[str, Any]) -> None:
         q = self.root / "quarantine"
         self._atomic(q / f"{fid}.bin", data)
         self._atomic(q / f"{fid}.json", json.dumps(info, default=str).encode())
+
+
+META_COLLECTION = "files_meta"
+
+
+class GridFileStore:
+    """`FILE_STORE=gridfs`: bytes in the protected GridFS bucket, metadata in the `files_meta` collection (one
+    document per file, the fields the sidecar had). Same names as on the volume, without the `protected/` folder:
+
+        orders/<orderId>/<fileId>.<ext>    uploads and generated PDFs
+        labels/<fileId>.pdf                unit-label batches
+        quarantine/<fileId>.bin            infected uploads, their details as the file's GridFS metadata
+
+    A file is served only through its `files_meta` record; a quarantined upload has none, so it can never be
+    downloaded. The service streams the bytes itself after its permission check.
+    """
+
+    streams = True
+
+    def __init__(self, db: Any, blobs: BlobStore | None = None) -> None:
+        self.db = db
+        self.blobs: BlobStore = blobs if blobs is not None else open_blobs(GRIDFS, "protected", db=db)
+        self.metas = db[META_COLLECTION]
+
+    def rel_path(self, meta: dict[str, Any]) -> str:
+        return _rel_path(meta)
+
+    def _name(self, meta: dict[str, Any]) -> str:
+        return self.rel_path(meta).removeprefix("protected/")
+
+    async def ensure(self) -> None:
+        from cimh_common.validation import apply_validators
+
+        from .schemas import SCHEMAS
+
+        await apply_validators(self.db, SCHEMAS)
+        await self.metas.create_index("id", unique=True)
+        await self.metas.create_index("requestId")
+        await ensure_bucket_indexes(self.db, "protected")
+
+    async def ready(self) -> bool:
+        res = await self.db.command("ping")
+        return bool(res.get("ok"))
+
+    async def save(self, meta: dict[str, Any], data: bytes) -> None:
+        """Bytes first, then the record: a file is visible only once both are complete."""
+        await self.blobs.put(self._name(meta), data, content_type=meta.get("mime"))
+        await self.write_meta(meta)
+
+    async def write_meta(self, meta: dict[str, Any]) -> None:
+        # A copy goes to the driver, so the caller's dict (sent on in events and to order-svc) gains no `_id`.
+        doc = json.loads(json.dumps(meta, default=str))  # exactly what the sidecar held
+        await self.metas.update_one({"id": meta["id"]}, {"$set": doc}, upsert=True)
+
+    async def meta(self, fid: str) -> dict[str, Any] | None:
+        if not valid_file_id(fid):
+            return None
+        out: dict[str, Any] | None = await self.metas.find_one({"id": fid}, {"_id": 0})
+        return out
+
+    async def remove(self, meta: dict[str, Any]) -> None:
+        await self.blobs.delete(self._name(meta))
+        await self.metas.delete_one({"id": meta["id"]})
+
+    async def quarantine(self, fid: str, data: bytes, info: dict[str, Any]) -> None:
+        details = json.loads(json.dumps(info, default=str))
+        await self.blobs.put(f"quarantine/{fid}.bin", data, metadata={"quarantine": details})
+
+    async def info(self, meta: dict[str, Any]) -> BlobInfo | None:
+        return await self.blobs.info(self._name(meta))
+
+    def stream(self, meta: dict[str, Any], start: int = 0, end: int | None = None) -> AsyncIterator[bytes]:
+        return self.blobs.stream(self._name(meta), start, end)
+
+
+def open_file_store(mode: str, *, root: str | Path, db: Any = None) -> FileStore | GridFileStore:
+    if file_store_mode(mode) == GRIDFS:
+        if db is None:
+            raise RuntimeError("FILE_STORE=gridfs needs MONGO_URL")
+        return GridFileStore(db)
+    return FileStore(root)
 
 
 # ---------------------------------------------------------------- virus scanning (TR-SEC-6)
