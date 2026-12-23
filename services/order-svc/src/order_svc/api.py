@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cimh_common.auth import Principal
 from cimh_common.authz import require_requester, require_roles, require_service, require_staff
@@ -181,6 +181,17 @@ class FileIn(Strict):
     uploadedAt: str | None = None
     url: str | None = None
     sha256: str | None = None
+
+    @field_validator("uploadedAt")
+    @classmethod
+    def _uploaded_at_is_a_time(cls, value: str | None) -> str | None:
+        """A malformed time used to be stored as it came (contract fuzz find, 2026-12-23)."""
+        if value is not None:
+            try:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("uploadedAt must be an RFC 3339 date-time") from exc
+        return value
 
 
 router = APIRouter()
