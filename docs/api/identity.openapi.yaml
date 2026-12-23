@@ -4,7 +4,15 @@ info:
   version: 1.0.0-draft
   description: |
     Accounts, registration and approval, login/tokens, profile, organisations, roles, audit log.
-    Owns collections `accounts`, `temp`, `organisations`, `auditlog` (BSD §5.1–5.4).
+    Owns collections `accounts`, `temp`, `organisations`, `auditlog` (BSD §5.1–5.4), and `sessions`,
+    `signin_states` (the session service).
+
+    **Two modes (`AUTH_MODE`).** `own` (dev, CI): this service signs people in itself and issues the tokens.
+    `suite`: the suite's sign-in service does (OpenID Connect), and this service keeps the session behind the
+    browser's cookie: the browser holds a random handle, never a token, and the gateway asks
+    `GET /internal/session` for the access token on every API call. An operation marked `x-auth-mode: own` or
+    `x-auth-mode: suite` is served in that mode only and answers 404 in the other. In suite mode the sign-in
+    service owns registration, codes, passwords, MFA, suspension and roles, so those operations are `own` only.
 servers:
   - url: /api/identity/v1
 security:
@@ -22,6 +30,7 @@ tags:
 paths:
   /auth/register:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Register a new account
       description: Creates the account as PENDING_VERIFICATION and emails a 6-digit code. Rate limited 5/min/IP. Always returns 202 (even if the email exists) so emails can't be enumerated.
@@ -32,12 +41,14 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/RegisterRequest' }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '202': { description: Accepted; check email for the code. }
         '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
         '429': { $ref: './common.yaml#/components/responses/TooManyRequests' }
 
   /auth/verify:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Verify email with the 6-digit code
       description: Moves the account to PENDING_APPROVAL, or to ACTIVE for @cimh.edu.bb. Max 5 attempts per code.
@@ -53,6 +64,7 @@ paths:
                 email: { type: string, format: email }
                 code: { type: string, pattern: '^\d{6}$' }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200':
           description: Verified
           content:
@@ -67,6 +79,7 @@ paths:
 
   /auth/verify/resend:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Resend the verification code (max 3 per hour)
       security: []
@@ -76,11 +89,34 @@ paths:
           application/json:
             schema: { type: object, required: [email], properties: { email: { type: string, format: email } } }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '202': { description: Accepted }
         '429': { $ref: './common.yaml#/components/responses/TooManyRequests' }
 
   /auth/login:
+    get:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: Start a sign-in at the suite's sign-in service (a browser navigation, not an API call)
+      description: |
+        Redirects to the sign-in service's authorization endpoint (authorization code + PKCE `S256`, `state`,
+        `nonce`, scope `openid profile email`) as the OIDC client of the app named in `app`: SHOP's tokens have
+        the audience `stores`, SIA's `sia`. The state is kept server-side for 10 minutes and tied to this
+        browser by a short-lived `HttpOnly` cookie on the callback path. `returnTo` is where the app wants the
+        browser after sign-in: a path on the app's own origin (anything else becomes `/`).
+      security: []
+      parameters:
+        - { name: app, in: query, required: true, schema: { type: string, enum: [shop, sia] } }
+        - { name: returnTo, in: query, required: false, schema: { type: string, maxLength: 512 } }
+      responses:
+        '302':
+          description: To the sign-in service
+          headers:
+            Location: { schema: { type: string } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '503': { $ref: './common.yaml#/components/responses/Unavailable' }
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Log in
       description: |
@@ -101,6 +137,7 @@ paths:
                 totp: { type: string, pattern: '^\d{6}$' }
                 client: { type: string, enum: [web, mobile], default: web }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200':
           description: Logged in
           content:
@@ -116,6 +153,7 @@ paths:
 
   /auth/refresh:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Exchange a refresh token for a new access + refresh token (rotation)
       description: Reusing an already-rotated refresh token revokes the whole session family (401, code TOKEN_REUSE).
@@ -129,6 +167,7 @@ paths:
               properties:
                 refreshToken: { type: string, description: Mobile only; web uses the refresh cookie. }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200':
           description: New tokens
           content:
@@ -136,16 +175,99 @@ paths:
               schema: { $ref: '#/components/schemas/LoginResponse' }
         '401': { $ref: './common.yaml#/components/responses/Unauthorized' }
 
+  /auth/callback:
+    get:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: The sign-in service sends the browser back here (redirect URI of both OIDC clients)
+      description: |
+        Checks `state` (known, unused, not expired, started by this browser) and `iss`, exchanges the code with
+        the PKCE verifier (`client_secret_basic`), and checks the ID token (ES256, issuer, audience = the client,
+        `nonce`) and the access token (audience of the app, a role this application knows). It then creates or
+        updates the person's directory entry (id = the sign-in service's `sub`) and organisation record (id =
+        its `org_id`), stores the tokens sealed in `sessions`, and redirects into the app with two cookies: the
+        session handle (`stores_session` for SHOP, `sia_session` for SIA; host-only, `HttpOnly`, `Secure`,
+        `SameSite=Lax`, path `/api`, 7 days; only its SHA-256 is stored) and the readable `csrf_token`.
+
+        A sign-in that fails after the state was recognised redirects to the app's `/login?error=<code>`:
+        `access_denied` (the sign-in service refused, e.g. no role in the app), `no_access` (no role this
+        application knows, or an erased account), `account_conflict` (another directory entry holds the email
+        address), `unavailable` (the sign-in service did not answer), `signin_failed` (anything else).
+        A request whose state is unknown, used, expired or from another browser is answered 400.
+      security: []
+      parameters:
+        - { name: state, in: query, required: false, schema: { type: string } }
+        - { name: code, in: query, required: false, schema: { type: string } }
+        - { name: iss, in: query, required: false, schema: { type: string } }
+        - { name: error, in: query, required: false, schema: { type: string } }
+      responses:
+        '302':
+          description: Into the app (signed in), or to the app's `/login?error=<code>`
+          headers:
+            Location: { schema: { type: string } }
+        '400':
+          description: 'SIGNIN_FAILED: not a sign-in this browser started (unknown, used or expired state)'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+
   /auth/logout:
     post:
       tags: [auth]
-      summary: Log out (revokes the current session)
+      summary: Log out (ends the current session)
+      description: |
+        `AUTH_MODE=own`: revokes the token's session; 204. `AUTH_MODE=suite`: works from the session cookie, not
+        from a token: the request must carry the app's own `Origin` and, when there is a session, the CSRF
+        token (403 `CSRF_FAILED` otherwise); the session is deleted, the cookies are cleared, and the answer is
+        200 with `redirectTo`, the sign-in service's own sign-out page, where the app sends the browser next.
+        Without a session it still answers 200.
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
       responses:
-        '204': { description: Logged out; cookies cleared. }
+        '200':
+          description: 'Suite mode: signed out here; send the browser to `redirectTo`'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirectTo]
+                properties:
+                  redirectTo: { type: string, format: uri }
+        '204': { description: 'Own mode: logged out; cookies cleared.' }
+
+  /auth/backchannel-logout:
+    post:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: OpenID Connect Back-Channel Logout (called by the suite's sign-in service, server to server)
+      description: |
+        Body: `logout_token`, a JWT signed by the sign-in service (ES256, header `typ: logout+jwt`; `iss`, `aud` =
+        one of this deployment's two clients, `iat`, `exp`, the back-channel logout event in `events`, no
+        `nonce`, and `sid` and/or `sub`). Deletes every session, SHOP and SIA, that came from that `sid` (or, with
+        no `sid`, every session of that `sub`); the next API call from those browsers is 401. A token for a
+        session that is not held here is accepted (200), so the sender stops retrying. Errors have OAuth's shape,
+        not problem+json. The gateway admits this path only from the sign-in service's addresses.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [logout_token]
+              properties:
+                logout_token: { type: string }
+      responses:
+        '200': { description: Done (or nothing to do) }
+        '400':
+          description: '`invalid_request`: no token, or not a valid logout token'
+          content: { application/json: { schema: { $ref: '#/components/schemas/OAuthError' } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '503':
+          description: '`temporarily_unavailable`: the signing keys could not be fetched; retry'
+          content: { application/json: { schema: { $ref: '#/components/schemas/OAuthError' } } }
 
   /auth/password/forgot:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Request a password-reset code (always 202)
       security: []
@@ -155,11 +277,13 @@ paths:
           application/json:
             schema: { type: object, required: [email], properties: { email: { type: string, format: email } } }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '202': { description: Accepted }
         '429': { $ref: './common.yaml#/components/responses/TooManyRequests' }
 
   /auth/password/reset:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Reset the password with the emailed code
       description: Revokes all existing sessions of the account.
@@ -176,14 +300,17 @@ paths:
                 code: { type: string, pattern: '^\d{6}$' }
                 newPassword: { $ref: '#/components/schemas/Password' }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '204': { description: Password changed }
         '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
 
   /auth/mfa/setup:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Start TOTP setup (admin)
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200':
           description: Provisioning data
           content:
@@ -197,6 +324,7 @@ paths:
 
   /auth/mfa/confirm:
     post:
+      x-auth-mode: own
       tags: [auth]
       summary: Confirm TOTP setup with a first code
       requestBody:
@@ -205,15 +333,18 @@ paths:
           application/json:
             schema: { type: object, required: [totp], properties: { totp: { type: string, pattern: '^\d{6}$' } } }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '204': { description: MFA enabled }
         '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
 
   /.well-known/jwks.json:
     get:
+      x-auth-mode: own
       tags: [auth]
       summary: Public keys for verifying access tokens (ES256)
       security: []
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200':
           description: JWKS
           content:
@@ -265,6 +396,7 @@ paths:
 
   /me/email:
     post:
+      x-auth-mode: own
       tags: [me]
       summary: Change email (sends a code to the new address; applied after /auth/verify with kind change_email)
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
@@ -279,11 +411,13 @@ paths:
                 newEmail: { type: string, format: email }
                 password: { type: string }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '202': { description: Code sent to the new address }
         '401': { $ref: './common.yaml#/components/responses/Unauthorized' }
 
   /me/password:
     post:
+      x-auth-mode: own
       tags: [me]
       summary: Change password (revokes other sessions)
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]
@@ -298,6 +432,7 @@ paths:
                 currentPassword: { type: string }
                 newPassword: { $ref: '#/components/schemas/Password' }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '204': { description: Changed }
         '401': { $ref: './common.yaml#/components/responses/Unauthorized' }
         '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
@@ -505,6 +640,7 @@ paths:
   /admin/accounts/{accountId}/suspend:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Suspend an ACTIVE account and revoke its sessions (admin)
       parameters:
@@ -514,12 +650,14 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ReasonBody' } } }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200': { description: SUSPENDED, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /admin/accounts/{accountId}/mfa/reset:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Reset another admin's multi-factor sign-in (lost device); revokes their sessions (admin)
       description: >-
@@ -540,18 +678,21 @@ paths:
   /admin/accounts/{accountId}/reactivate:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     post:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Reactivate a SUSPENDED account (admin)
       parameters:
         - { $ref: './common.yaml#/components/parameters/IfMatch' }
         - { $ref: './common.yaml#/components/parameters/CsrfToken' }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200': { description: ACTIVE, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
   /admin/accounts/{accountId}/role:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     put:
+      x-auth-mode: own
       tags: [admin-accounts]
       summary: Change role (admin; cannot demote the last admin)
       parameters:
@@ -567,6 +708,7 @@ paths:
               properties:
                 role: { $ref: './common.yaml#/components/schemas/Role' }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
         '409': { $ref: './common.yaml#/components/responses/Conflict' }
 
@@ -670,6 +812,7 @@ paths:
 
   /internal/token:
     post:
+      x-auth-mode: own
       tags: [internal]
       summary: OAuth client-credentials token for a service (stand-in, `AUTH_MODE=own`; internal network only, not routed by nginx)
       description: |
@@ -695,6 +838,7 @@ paths:
                 client_id: { type: string, description: When not sent by HTTP Basic }
                 client_secret: { type: string, description: When not sent by HTTP Basic }
       responses:
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
         '200':
           description: Token (15 min)
           content:
@@ -714,6 +858,53 @@ paths:
           description: '`invalid_client`: unknown client or wrong secret'
           content: { application/json: { schema: { $ref: '#/components/schemas/OAuthError' } } }
 
+  /internal/session:
+    get:
+      x-auth-mode: suite
+      tags: [internal]
+      summary: The gateway's session check (its `/_session` `auth_request`); internal network only, not routed by nginx
+      description: |
+        Called by the gateway for every API request, with that request's own headers (`Cookie`, `Origin`,
+        `X-CSRF-Token`, `Authorization`) plus `X-Session-App` (which app's port the request came in on) and
+        `X-Original-Method`. It needs no service token: it must never be reachable from outside, because its
+        answer carries the access token.
+
+        - No session cookie: 204, `X-Session-State: none`, no token (a visitor; the services treat the call as
+          anonymous).
+        - A live session: 204, `X-Session-State: active` and `X-Session-Authorization: Bearer <access token>`,
+          which the gateway sends upstream as `Authorization`, replacing whatever the client sent. When the
+          token has less than a minute left it is refreshed at the sign-in service first; one process at a time
+          per session, across all hosts (a lease on the session document).
+        - A cookie that names no live session (signed out, ended by the sign-in service, a refused refresh,
+          older than 7 days): 401 `SESSION_ENDED`, `X-Session-State: ended`.
+        - A write (`POST`, `PUT`, `PATCH`, `DELETE`, or no `X-Original-Method`) with a session cookie must come
+          from the app's own `Origin` and carry the CSRF token: 403 `CSRF_FAILED` otherwise.
+        - The token has expired and the sign-in service cannot be reached: 503 (`Retry-After`). While the old
+          token is still valid it is returned instead.
+
+        A session handle sent as `Authorization: Bearer` is a native app's (no cookie, so no Origin or CSRF
+        check); only sessions created for such a client answer to it.
+      security: []
+      parameters:
+        - { name: X-Session-App, in: header, required: true, schema: { type: string, enum: [shop, sia] } }
+        - { name: X-Original-Method, in: header, required: false, schema: { type: string } }
+        - { name: Origin, in: header, required: false, schema: { type: string } }
+        - { $ref: './common.yaml#/components/parameters/CsrfToken' }
+      responses:
+        '204':
+          description: Go on (with the token in `X-Session-Authorization`, or as a visitor without it)
+          headers:
+            X-Session-State: { schema: { type: string, enum: [none, active] } }
+            X-Session-Authorization: { schema: { type: string }, description: '`Bearer <access token>`; absent for a visitor' }
+        '401':
+          description: 'SESSION_ENDED: the cookie names no live session; sign in again'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
+        '403':
+          description: 'CSRF_FAILED: a write without the app''s Origin or the CSRF token'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '503': { $ref: './common.yaml#/components/responses/Unavailable' }
+
   /internal/accounts/{accountId}:
     parameters: [ { $ref: '#/components/parameters/AccountId' } ]
     get:
@@ -727,6 +918,7 @@ paths:
     parameters:
       - { name: codeRef, in: path, required: true, description: temp document id from the event's codeRef, schema: { type: string } }
     get:
+      x-auth-mode: own
       tags: [internal]
       summary: Claim a one-time code for emailing (service token, scope `codes:claim`; notification-svc; `AUTH_MODE=own` only)
       description: |
@@ -776,7 +968,7 @@ components:
       type: object
       required: [error]
       properties:
-        error: { type: string, enum: [invalid_request, invalid_client, invalid_scope, invalid_target, unsupported_grant_type] }
+        error: { type: string, enum: [invalid_request, invalid_client, invalid_scope, invalid_target, unsupported_grant_type, temporarily_unavailable] }
         error_description: { type: string }
     AccountStatus:
       type: string

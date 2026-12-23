@@ -375,6 +375,30 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+  GET /api/identity/v1/auth/callback:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; browser redirect back from the suite's sign-in service (state bound to the browser, code + PKCE)
+  GET /api/identity/v1/auth/login:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; redirects the browser to the suite's sign-in service
+  POST /api/identity/v1/auth/backchannel-logout:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; the credential is the logout token signed by the suite's sign-in service; the gateway admits it only from that service's addresses
   POST /api/identity/v1/auth/login:
     roles:
     - anonymous
@@ -464,6 +488,14 @@ endpoints:
     - service
     ownership: service
     note: service token with scope codes:claim (notification-svc); AUTH_MODE=own only
+  GET /api/identity/v1/internal/session:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; the gateway's auth_request (its /_session), session cookie in and access token out; internal network only, not routed by nginx; no service token (the gateway has none)
   POST /api/identity/v1/internal/token:
     roles:
     - anonymous
