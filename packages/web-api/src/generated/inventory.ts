@@ -825,7 +825,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Is the full quantity available for each line? (order-svc; service token) */
+        /** Is the full quantity available for each line? (order-svc; service token, scope `stock:reserve`, as every `/internal/*` call here) */
         post: {
             parameters: {
                 query?: never;

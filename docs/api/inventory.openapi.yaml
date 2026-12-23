@@ -301,7 +301,7 @@ paths:
   /internal/availability:
     post:
       tags: [internal]
-      summary: Is the full quantity available for each line? (order-svc; service token)
+      summary: Is the full quantity available for each line? (order-svc; service token, scope `stock:reserve`, as every `/internal/*` call here)
       requestBody:
         required: true
         content:

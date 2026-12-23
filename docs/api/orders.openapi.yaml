@@ -449,7 +449,7 @@ paths:
     parameters: [ { $ref: '#/components/parameters/RequestId' } ]
     get:
       tags: [internal]
-      summary: May this user see this request's files? (document-svc; service token)
+      summary: May this user see this request's files? (document-svc; service token, scope `requests:read`)
       parameters:
         - { name: user, in: query, required: true, schema: { type: string } }
       responses:
@@ -472,7 +472,7 @@ paths:
     parameters: [ { $ref: '#/components/parameters/RequestId' } ]
     get:
       tags: [internal]
-      summary: The request as staff see it (document-svc renders quote, agreement and invoice PDFs from it; service token)
+      summary: The request as staff see it (document-svc renders quote, agreement and invoice PDFs from it; service token, scope `requests:read`)
       responses:
         '200': { description: Request, content: { application/json: { schema: { $ref: '#/components/schemas/Request' } } } }
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
@@ -481,7 +481,7 @@ paths:
     parameters: [ { $ref: '#/components/parameters/RequestId' } ]
     get:
       tags: [internal]
-      summary: The request as send-quote would leave it, nothing saved (document-svc draws the agreement preview; service token)
+      summary: The request as send-quote would leave it, nothing saved (document-svc draws the agreement preview; service token, scope `requests:read`)
       description: |
         Prices the saved draft exactly as `send-quote` does (next quote version, expiry now + 30 days, sources, shipping,
         admin fee, agreement total) and returns the staff view with `status` QUOTED, without writing anything or
@@ -498,7 +498,7 @@ paths:
     parameters: [ { $ref: '#/components/parameters/RequestId' } ]
     post:
       tags: [internal]
-      summary: Attach file metadata to a request (document-svc; normally via document.events)
+      summary: Attach file metadata to a request (document-svc; normally via document.events; scope `requests:write`)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/FileRef' } } }
@@ -512,7 +512,7 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string, enum: [invoice, commercial_invoice] } }
     put:
       tags: [internal]
-      summary: Record a rendered invoice as the request's current one (document-svc)
+      summary: Record a rendered invoice as the request's current one (document-svc; scope `requests:write`)
       description: |
         `rev` null = a new invoice (409 INVOICE_EXISTS when one is current); otherwise the revision it replaces
         (409 VERSION_CONFLICT when stale; 409 INVOICE_LOCKED once the request is marked paid). 409
@@ -571,7 +571,7 @@ paths:
       - { name: kind, in: path, required: true, schema: { type: string, enum: [invoice, commercial_invoice] } }
     post:
       tags: [internal]
-      summary: Void the current invoice (document-svc)
+      summary: Void the current invoice (document-svc; scope `requests:write`)
       description: 409 VERSION_CONFLICT when stale; 403 once the request is marked paid unless `admin`.
       requestBody:
         required: true
@@ -605,7 +605,7 @@ paths:
   /internal/invoice-numbers/next:
     get:
       tags: [internal]
-      summary: Suggested next invoice number of a kind (document-svc)
+      summary: Suggested next invoice number of a kind (document-svc; scope `requests:read`)
       description: The latest invoice number of the kind + 1 (last digits counted on; numbers already used skipped); null when there is none to count from.
       parameters:
         - { name: kind, in: query, required: true, schema: { type: string, enum: [invoice, commercial_invoice] } }

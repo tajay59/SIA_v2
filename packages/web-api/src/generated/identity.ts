@@ -1582,7 +1582,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/service-token": {
+    "/internal/token": {
         parameters: {
             query?: never;
             header?: never;
@@ -1591,7 +1591,16 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue a short-lived service token (internal network only; not routed by nginx) */
+        /**
+         * OAuth client-credentials token for a service (stand-in, `AUTH_MODE=own`; internal network only, not routed by nginx)
+         * @description The same call a service makes to the suite's sign-in service: `grant_type=client_credentials`, the client
+         *     id and secret by HTTP Basic (or as `client_id` / `client_secret` in the form), and the scopes it needs.
+         *     Clients are `stores-catalog`, `stores-document`, `stores-inventory`, `stores-notification` and
+         *     `stores-order`; each may ask only for the scopes it holds (README, "Service scopes"); no `scope` means all of
+         *     them. The token: ES256 `at+jwt`, `sub` = the client id, `aud: stores-svc`, `roles: ["service"]`, `scope`
+         *     (space separated), 15 minutes, no refresh token. Services read the endpoint's URL from `SERVICE_TOKEN_URL`.
+         *     Errors have OAuth's shape (RFC 6749 §5.2), not problem+json. Not served outside `AUTH_MODE=own` (404).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1601,27 +1610,54 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
+                    "application/x-www-form-urlencoded": {
                         /** @enum {string} */
-                        service: "catalog" | "inventory" | "order" | "document" | "notification" | "media";
-                        secret: string;
+                        grant_type: "client_credentials";
+                        /** @description Space-separated scopes */
+                        scope?: string;
+                        /** @description Only `stores-svc` is accepted */
+                        audience?: string;
+                        /** @description When not sent by HTTP Basic */
+                        client_id?: string;
+                        /** @description When not sent by HTTP Basic */
+                        client_secret?: string;
                     };
                 };
             };
             responses: {
-                /** @description Token (5 min) */
+                /** @description Token (15 min) */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
-                            token: string;
-                            expiresIn: number;
+                            access_token: string;
+                            /** @enum {string} */
+                            token_type: "Bearer";
+                            expires_in: number;
+                            scope: string;
                         };
                     };
                 };
-                401: components["responses"]["Unauthorized"];
+                /** @description `invalid_request`, `unsupported_grant_type`, `invalid_scope` (a scope the client does not hold) or `invalid_target` (another audience) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OAuthError"];
+                    };
+                };
+                /** @description `invalid_client`: unknown client or wrong secret */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OAuthError"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -1639,7 +1675,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Account summary for other services (service token) */
+        /** Account summary for other services (service token, scope `accounts:read`) */
         get: {
             parameters: {
                 query?: never;
@@ -1682,7 +1718,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Claim a one-time code for emailing (service token; notification-svc only)
+         * Claim a one-time code for emailing (service token, scope `codes:claim`; notification-svc; `AUTH_MODE=own` only)
          * @description Returns the plain 6-digit code ONCE; the sealed copy (`temp.codeEnc`) is removed on read, so a
          *     second call returns 404. Codes never travel in Kafka events (topics are retained/compacted).
          */
@@ -1810,6 +1846,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        OAuthError: {
+            /** @enum {string} */
+            error: "invalid_request" | "invalid_client" | "invalid_scope" | "invalid_target" | "unsupported_grant_type";
+            error_description?: string;
+        };
         /** @enum {string} */
         AccountStatus: "PENDING_VERIFICATION" | "PENDING_APPROVAL" | "ACTIVE" | "REJECTED" | "EXPIRED" | "SUSPENDED";
         /** @description Checked against known-breached passwords (k-anonymity). */

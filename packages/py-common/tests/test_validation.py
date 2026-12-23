@@ -12,10 +12,10 @@ from cimh_common.validation import apply_validators, document, enum, levels, nul
 
 # CLAUDE.md "Target architecture": a service touches only the collections it owns.
 OWNED = {
-    "identity_svc": {"accounts", "temp", "organisations", "auditlog"},
-    "catalog_svc": {"product", "misc", "announcements"},
-    "inventory_svc": {"storage", "history", "stock"},
-    "order_svc": {"orders"},
+    "identity_svc": {"accounts", "temp", "organisations", "auditlog", "locks_identity"},
+    "catalog_svc": {"product", "misc", "announcements", "locks_catalog"},
+    "inventory_svc": {"storage", "history", "stock", "idempotency_inventory", "locks_inventory"},
+    "order_svc": {"orders", "idempotency_order", "locks_order"},
 }
 
 

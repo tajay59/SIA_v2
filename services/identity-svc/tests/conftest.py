@@ -37,6 +37,18 @@ class Ctx:
     def url(self, path: str) -> str:
         return BASE + path
 
+    def client_token(self, service: str = "order", secret: str | None = None, **form: str) -> Any:
+        """POST the stand-in token endpoint as the client `stores-<service>` (HTTP Basic); the response."""
+        secrets = {"notification": "n-secret", "order": "o-secret"}
+        return self.client.post(
+            self.url("/internal/token"),
+            data={"grant_type": "client_credentials", **form},
+            auth=(f"stores-{service}", secrets.get(service, "") if secret is None else secret),
+        )
+
+    def service_bearer(self, service: str = "order", **form: str) -> dict[str, str]:
+        return {"Authorization": "Bearer " + self.client_token(service, **form).json()["access_token"]}
+
     def code(self, email: str, kind: str = "verify_email") -> str:
         """Read the sealed code the way notification-svc would (without consuming it)."""
         svc = self.app.state.identity

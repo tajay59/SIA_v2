@@ -2,27 +2,30 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import secrets
 from datetime import datetime
 from typing import Annotated, Any, Literal
+from urllib.parse import parse_qs, unquote_plus
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from cimh_common.auth import CSRF_COOKIE, Principal, check_csrf, cookie_values
+from cimh_common.auth import CSRF_COOKIE, Principal, auth_mode, check_csrf, cookie_values
 from cimh_common.authz import (
     authenticated_principal,
     current_principal,
     require_admin,
     require_admin_mfa_setup,
-    require_service,
-    require_services,
+    require_scope,
     require_staff,
 )
-from cimh_common.errors import ProblemError, unauthorized
+from cimh_common.clients import ACCOUNTS_READ, CODES_CLAIM
+from cimh_common.errors import ProblemError, not_found, unauthorized
 
-from .service import IdentityService, account_view
+from .service import ClientCredentialsError, IdentityService, account_view
 from .tokens import IssuedTokens
 
 Role = Literal["user", "staff", "admin"]
@@ -158,11 +161,6 @@ class MergeIn(Strict):
     targetId: str
 
 
-class ServiceTokenIn(Strict):
-    service: Literal["catalog", "inventory", "order", "document", "notification", "media"]
-    secret: str
-
-
 # ---------------------------------------------------------------- helpers
 
 
@@ -234,8 +232,16 @@ async def _login_response(request: Request, acc: dict[str, Any], tokens: IssuedT
 IfMatch = Annotated[str | None, Header(alias="If-Match")]
 Limit = Annotated[int | None, Query(ge=1, le=100)]
 
-# Internal endpoints: who may call them (least privilege, pen test 2026-11).
-FROM_ACCOUNT_LOOKUP_SERVICES = require_services("catalog", "document", "notification", "order")
+# Internal endpoints: the scope a service token needs (least privilege, pen test 2026-11).
+MAY_READ_ACCOUNTS = require_scope(ACCOUNTS_READ)
+MAY_CLAIM_CODES = require_scope(CODES_CLAIM)
+
+
+def own_mode_only() -> None:
+    """Parts of the stand-in for the suite's sign-in service: they exist in `AUTH_MODE=own` only."""
+    if auth_mode() != "own":
+        raise not_found()
+
 
 router = APIRouter()
 
@@ -533,19 +539,95 @@ async def audit(
 # ---------------------------------------------------------------- internal (not routed by nginx)
 
 
-@router.post("/internal/service-token", tags=["internal"])
-async def service_token(body: ServiceTokenIn, request: Request) -> dict[str, Any]:
-    token, ttl = await svc(request).service_token(body.service, body.secret)
-    return {"token": token, "expiresIn": ttl}
+MAX_TOKEN_REQUEST_BYTES = 8 * 1024
+# The token type name of RFC 6750, not a credential.
+TOKEN_TYPE = "Bearer"  # noqa: S105  # nosec B105
+TOKEN_REQUEST_BODY = {
+    "required": True,
+    "content": {
+        "application/x-www-form-urlencoded": {
+            "schema": {
+                "type": "object",
+                "required": ["grant_type"],
+                "properties": {
+                    "grant_type": {"type": "string", "enum": ["client_credentials"]},
+                    "scope": {"type": "string"},
+                    "audience": {"type": "string"},
+                    "client_id": {"type": "string"},
+                    "client_secret": {"type": "string"},
+                },
+            }
+        }
+    },
+}
+
+
+def _oauth_error(exc: ClientCredentialsError) -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    if exc.status == 401:
+        headers["WWW-Authenticate"] = 'Basic realm="stores-svc"'
+    return JSONResponse(
+        {"error": exc.error, "error_description": exc.description}, status_code=exc.status, headers=headers
+    )
+
+
+def _client_credentials(request: Request, form: dict[str, str]) -> tuple[str, str]:
+    """The client's id and secret: HTTP Basic (what the sign-in service's clients use), else the form fields."""
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "basic":
+        try:
+            client_id, sep, secret = base64.b64decode(value.strip(), validate=True).decode().partition(":")
+        except (binascii.Error, ValueError) as exc:
+            raise ClientCredentialsError(401, "invalid_client", "Malformed client credentials") from exc
+        if not sep:
+            raise ClientCredentialsError(401, "invalid_client", "Malformed client credentials")
+        return unquote_plus(client_id), unquote_plus(secret)
+    return form.get("client_id", ""), form.get("client_secret", "")
+
+
+@router.post(
+    "/internal/token",
+    tags=["internal"],
+    dependencies=[Depends(own_mode_only)],
+    openapi_extra={"requestBody": TOKEN_REQUEST_BODY},
+)
+async def token(request: Request) -> JSONResponse:
+    """OAuth client-credentials grant, as the suite's sign-in service offers it (stand-in: `AUTH_MODE=own`)."""
+    try:
+        raw = await request.body()
+        if len(raw) > MAX_TOKEN_REQUEST_BYTES:
+            raise ClientCredentialsError(400, "invalid_request", "Request too large")
+        try:
+            fields = parse_qs(raw.decode(), keep_blank_values=True, strict_parsing=bool(raw), max_num_fields=20)
+        except ValueError as exc:
+            raise ClientCredentialsError(400, "invalid_request", "The body must be form-encoded") from exc
+        if any(len(v) != 1 for v in fields.values()):
+            raise ClientCredentialsError(400, "invalid_request", "A parameter is repeated")
+        form = {k: v[0] for k, v in fields.items()}
+        if not form.get("grant_type"):
+            raise ClientCredentialsError(400, "invalid_request", "grant_type is required")
+        if form["grant_type"] != "client_credentials":
+            raise ClientCredentialsError(400, "unsupported_grant_type", "Only client_credentials is offered here")
+        client_id, secret = _client_credentials(request, form)
+        access_token, ttl, scope = await svc(request).client_credentials_token(
+            client_id, secret, form.get("scope"), form.get("audience")
+        )
+    except ClientCredentialsError as exc:
+        return _oauth_error(exc)
+    return JSONResponse(
+        {"access_token": access_token, "token_type": TOKEN_TYPE, "expires_in": ttl, "scope": scope},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/internal/accounts/{accountId}", tags=["internal"])
 async def internal_account(
-    accountId: str, request: Request, me: Principal = Depends(FROM_ACCOUNT_LOOKUP_SERVICES)
+    accountId: str, request: Request, me: Principal = Depends(MAY_READ_ACCOUNTS)
 ) -> dict[str, Any]:
     return await svc(request).internal_account(accountId)
 
 
-@router.get("/internal/codes/{codeRef}", tags=["internal"])
-async def internal_code(codeRef: str, request: Request, me: Principal = Depends(require_service)) -> dict[str, Any]:
+@router.get("/internal/codes/{codeRef}", tags=["internal"], dependencies=[Depends(own_mode_only)])
+async def internal_code(codeRef: str, request: Request, me: Principal = Depends(MAY_CLAIM_CODES)) -> dict[str, Any]:
+    """One-time codes exist only while identity-svc signs people in itself (`AUTH_MODE=own`)."""
     return await svc(request).claim_code(me, codeRef)

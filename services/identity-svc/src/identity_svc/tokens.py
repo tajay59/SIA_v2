@@ -6,7 +6,7 @@ Access tokens have that service's shape, so every service runs one token check i
 `mfa: false`, only on the token of an admin who has not finished setting up the second factor.
 
 Also here: rotating opaque refresh tokens with reuse detection, sessions, revocation, JWKS and service
-tokens.
+tokens (client credentials, `service_token`).
 
 Redis keys (all with TTLs):
   sess:<sid>            JSON {sub, mfa, exp, app}    session; absolute expiry (admins 8 h)
@@ -24,6 +24,7 @@ import hashlib
 import json
 import secrets
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -237,14 +238,16 @@ class TokenService:
         await self.redis.set(key, str(step), ex=120)
         return True
 
-    def service_token(self, service: str) -> tuple[str, int]:
+    def service_token(self, client_id: str, scopes: Iterable[str]) -> tuple[str, int]:
+        """A client-credentials token as the sign-in service issues them: `sub` = the client id, the services'
+        audience, `roles: ["service"]`, `scope` space separated. No session, no refresh token."""
         now = int(time.time())
         claims = {
             "iss": self.s.issuer,
-            "sub": f"svc:{service}",
+            "sub": client_id,
             "aud": SERVICE_AUDIENCE,
             "roles": [ROLE_SERVICE],
-            "scope": "",
+            "scope": " ".join(sorted(set(scopes))),
             "jti": ulid(),
             "iat": now,
             "exp": now + self.s.service_token_ttl,

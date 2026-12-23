@@ -14,8 +14,9 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cimh_common.auth import Principal
-from cimh_common.authz import require_service, require_staff
-from cimh_common.errors import ProblemError, forbidden
+from cimh_common.authz import require_scope, require_staff
+from cimh_common.clients import STOCK_RESERVE
+from cimh_common.errors import ProblemError
 from cimh_common.idempotency import IdempotencyStore, fingerprint
 
 from .service import InventoryService
@@ -139,10 +140,8 @@ async def scan(
     return await store.run(scope=f"{me.sub}:{op}", key=key, fingerprint=fingerprint(body.model_dump()), call=call)
 
 
-def require_order_svc(me: Principal = Depends(require_service)) -> Principal:
-    if me.sub != "svc:order":
-        raise forbidden("Only order-svc may call this endpoint")
-    return me
+# Internal: availability, reservations and picks for order-svc (the scope its service token carries).
+require_order_svc = require_scope(STOCK_RESERVE)
 
 
 # ---------------------------------------------------------------- places (I1)

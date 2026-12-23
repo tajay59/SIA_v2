@@ -10,9 +10,10 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import TokenVerifier, build_verifier
-from cimh_common.idempotency import IdempotencyStore
+from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.shared_state import idempotency_store
 
 from .api import router
 from .config import Settings
@@ -50,12 +51,13 @@ def build_app(
         if not s.jwks_url:
             raise RuntimeError("JWKS_URL is required")
         token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
+    tokens = tokens_from_env("inventory") if places is None or label_pdfs is None else None  # one for both
     if places is None:
-        if not (s.catalog_url and s.identity_url and s.service_secret):
-            raise RuntimeError("CATALOG_URL, IDENTITY_URL and SERVICE_SECRET are required (places)")
-        places = CatalogPlaces(s.catalog_url, s.identity_url, s.service_secret)
-    if label_pdfs is None and s.document_url and s.identity_url and s.service_secret:
-        label_pdfs = DocumentLabels(s.document_url, s.identity_url, s.service_secret)
+        if not (s.catalog_url and tokens):
+            raise RuntimeError("CATALOG_URL, SERVICE_TOKEN_URL and SERVICE_SECRET are required (places)")
+        places = CatalogPlaces(s.catalog_url, tokens)
+    if label_pdfs is None and s.document_url and tokens:
+        label_pdfs = DocumentLabels(s.document_url, tokens)
 
     store = Store(db)
 
@@ -85,6 +87,7 @@ def build_app(
     app.state.inventory = InventoryService(
         store, places, redis, cache_seconds=s.place_cache_seconds, label_pdfs=label_pdfs
     )
-    app.state.idempotency = IdempotencyStore(redis, prefix="inv:idem")  # Redis ACL: inventory owns inv:*
+    # Redis ACL: inventory owns inv:*. With SHARED_STATE=mongo the keys are in `idempotency_inventory` instead.
+    app.state.idempotency = idempotency_store("inventory", redis=redis, db=db, prefix="inv:idem")
     app.include_router(router, prefix=BASE)
     return app

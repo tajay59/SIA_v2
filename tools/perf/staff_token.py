@@ -37,11 +37,12 @@ def main() -> int:
     body = {"firstname": "Perf", "lastname": "Staff", "email": email, "password": pw, "country": "BB"}
     r = c.post("/auth/register", json=body)
     r.raise_for_status()
-    svc = c.post("/internal/service-token", json={"service": "notification", "secret": a.service_secret})
+    grant = {"grant_type": "client_credentials", "scope": "codes:claim"}
+    svc = c.post("/internal/token", data=grant, auth=("stores-notification", a.service_secret))
     svc.raise_for_status()
     acc = db.accounts.find_one({"email": email})
     ref = db.temp.find_one({"accountId": acc["id"], "kind": "verify_email"})["id"]
-    code = c.get(f"/internal/codes/{ref}", headers={"Authorization": "Bearer " + svc.json()["token"]})
+    code = c.get(f"/internal/codes/{ref}", headers={"Authorization": "Bearer " + svc.json()["access_token"]})
     code.raise_for_status()
     c.post("/auth/verify", json={"email": email, "code": str(code.json()["code"])}).raise_for_status()
     db.accounts.update_one({"email": email}, {"$set": {"role": "staff"}})

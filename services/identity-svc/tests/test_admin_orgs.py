@@ -281,13 +281,11 @@ def test_profile_update_with_if_match(ctx: Ctx) -> None:
 
 
 def test_internal_service_token_and_code_claim(ctx: Ctx) -> None:
-    r = ctx.client.post(ctx.url("/internal/service-token"), json={"service": "notification", "secret": "wrong"})
+    r = ctx.client_token("notification", "wrong")
     assert r.status_code == 401
-    tok = ctx.client.post(
-        ctx.url("/internal/service-token"), json={"service": "notification", "secret": "n-secret"}
-    ).json()
-    assert tok["expiresIn"] == 300
-    sh = {"Authorization": "Bearer " + tok["token"]}
+    tok = ctx.client_token("notification").json()
+    assert tok["expires_in"] == 900
+    sh = {"Authorization": "Bearer " + tok["access_token"]}
     ctx.client.post(
         ctx.url("/auth/register"),
         json={
@@ -308,12 +306,7 @@ def test_internal_service_token_and_code_claim(ctx: Ctx) -> None:
     assert ctx.client.get(ctx.url(f"/internal/codes/{ref}"), headers=sh).status_code == 404  # one-time
     assert ctx.client.post(ctx.url("/auth/verify"), json={"email": "z@x.org", "code": code}).status_code == 200
     # other services can't read codes; users can't call internal endpoints
-    oh = {
-        "Authorization": "Bearer "
-        + ctx.client.post(ctx.url("/internal/service-token"), json={"service": "order", "secret": "o-secret"}).json()[
-            "token"
-        ]
-    }
+    oh = ctx.service_bearer("order")
     assert ctx.client.get(ctx.url(f"/internal/codes/{ref}"), headers=oh).status_code == 403
     assert ctx.client.get(ctx.url(f"/internal/accounts/{acc['id']}"), headers=oh).json()["email"] == "z@x.org"
     ctx.seed_account("u@met.bb")

@@ -388,8 +388,8 @@ def test_values_are_escaped() -> None:
 def _transport(calls: list[str]) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request.url.path)
-        if request.url.path.endswith("/service-token"):
-            return httpx.Response(200, json={"token": "t", "expiresIn": 300})
+        if request.url.path == "/token":
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 300})
         if request.url.path.endswith("/internal/email-lists"):
             members = [{"accountId": "A", "email": "a@cimh.edu.bb"}, {"accountId": "B", "email": "a@cimh.edu.bb"}]
             return httpx.Response(
@@ -407,7 +407,8 @@ def _transport(calls: list[str]) -> httpx.MockTransport:
 
 def test_lists_are_cached_and_codes_parked_until_sent() -> None:
     calls: list[str] = []
-    d = HttpDirectory(Settings(service_secret="s"), fakeredis.aioredis.FakeRedis(), transport=_transport(calls))
+    s = Settings(service_secret="s", service_token_url="http://signin:8000/token")
+    d = HttpDirectory(s, fakeredis.aioredis.FakeRedis(), transport=_transport(calls))
 
     async def go() -> None:
         assert await d.staff_list("order") == ["a@cimh.edu.bb"]  # deduplicated

@@ -16,7 +16,8 @@ def _read_secret(name: str) -> str | None:
 
 
 def _service_secrets() -> dict[str, str]:
-    """SERVICE_SECRETS_FILE holds lines `catalog=<secret>`; one per calling service."""
+    """SERVICE_SECRETS_FILE holds lines `catalog=<secret>`; one per calling service. `catalog` is the client
+    `stores-catalog` at the stand-in token endpoint (the file keeps the format deployed hosts already have)."""
     raw = _read_secret("SERVICE_SECRETS") or ""
     out = {}
     for line in raw.replace(",", "\n").splitlines():
@@ -32,7 +33,7 @@ class Settings:
     access_ttl: int = 15 * 60
     refresh_ttl: int = 7 * 24 * 3600
     admin_session_ttl: int = 8 * 3600
-    service_token_ttl: int = 5 * 60
+    service_token_ttl: int = 15 * 60
     code_ttl: int = 15 * 60
     code_max_attempts: int = 5
     code_max_sends_per_hour: int = 3

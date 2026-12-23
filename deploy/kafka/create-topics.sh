@@ -22,4 +22,7 @@ for t in identity.user.events catalog.product.events inventory.stock.events orde
   p=$($KT --bootstrap-server "$B" --describe --topic "$t" | grep -o 'PartitionCount: *[0-9]*' | grep -o '[0-9]*$')
   mk "$t.retry" "$p" $((14*DAY)); mk "$t.dlq" "$p" $((14*DAY))
 done
+# Mail events for the suite's mail service (notification-svc, NOTIFY_MODE=suite). Stores only writes it, so it
+# has no retry or DLQ topic here.
+mk notify.outbound 3 $((7*DAY))
 echo "topics ready"

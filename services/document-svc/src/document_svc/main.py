@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
+from cimh_common.clients import tokens_from_env
 from cimh_common.redis_client import redis_client
 
 from .api import router
@@ -40,9 +41,10 @@ def build_app(
         redis = redis or redis_client(s.redis_url)
         token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
     if orders is None:
-        if not (s.identity_url and s.order_url and s.service_secret):
-            raise RuntimeError("IDENTITY_URL, ORDER_URL and SERVICE_SECRET are required")
-        http_orders = HttpOrders(identity_url=s.identity_url, order_url=s.order_url, secret=s.service_secret)
+        tokens = tokens_from_env("document")
+        if not (s.identity_url and s.order_url and tokens):
+            raise RuntimeError("IDENTITY_URL, ORDER_URL, SERVICE_TOKEN_URL and SERVICE_SECRET are required")
+        http_orders = HttpOrders(identity_url=s.identity_url, order_url=s.order_url, tokens=tokens)
         orders = http_orders
         if directory is None:
             directory = CachedDirectory(http_orders.account)

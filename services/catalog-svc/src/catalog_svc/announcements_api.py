@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cimh_common.auth import ACCESS_COOKIE, Principal, cookie_values
 from cimh_common.authz import optional_principal, require_admin
@@ -85,6 +85,14 @@ class AnnouncementPatch(Strict):
     dismissible: bool | None = None
     startsAt: When | None = None
     ttl: TtlIn | None = None
+
+    @field_validator("effects")
+    @classmethod
+    def _each_effect_once(cls, value: list[Effect] | None) -> list[Effect] | None:
+        """The contract says `uniqueItems`; a repeated effect used to be accepted (contract fuzz find)."""
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("an effect may be listed once")
+        return value
 
 
 class AnnouncementInput(AnnouncementPatch):

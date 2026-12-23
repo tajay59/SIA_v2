@@ -1,4 +1,4 @@
-"""Calls document-svc makes: order-svc over HTTP (service token from identity-svc), Kafka for document.events.
+"""Calls document-svc makes: order-svc over HTTP (client-credentials token), Kafka for document.events.
 
   order  GET  /internal/requests/{id}/access?user=   may the user see / act on the request, and its status
          GET  /internal/requests/{id}                staff view, for rendering PDFs
@@ -19,11 +19,11 @@ retries the order event).
 
 from __future__ import annotations
 
-import time
 from typing import Any, Protocol
 
 import httpx
 
+from cimh_common.clients import ServiceTokens
 from cimh_common.consumer import envelope_bytes
 from cimh_common.errors import ProblemError, not_found
 from cimh_common.outbox import EventEnvelope
@@ -56,34 +56,21 @@ class HttpOrders:
         *,
         identity_url: str,
         order_url: str,
-        secret: str,
+        tokens: ServiceTokens,
         timeout: float = 5.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.identity = identity_url.rstrip("/") + "/api/identity/v1"
         self.internal = order_url.rstrip("/") + "/api/orders/v1/internal"
         self.orders = self.internal + "/requests"
-        self.secret = secret
+        self.tokens = tokens
         self.timeout = timeout
         self.transport = transport
-        self._token: str | None = None
-        self._until = 0.0
-
-    async def _auth(self, client: httpx.AsyncClient) -> dict[str, str]:
-        if not self._token or time.monotonic() >= self._until:
-            r = await client.post(
-                self.identity + "/internal/service-token", json={"service": "document", "secret": self.secret}
-            )
-            r.raise_for_status()
-            body = r.json()
-            self._token = str(body["token"])
-            self._until = time.monotonic() + max(30, int(body.get("expiresIn", 300)) - 30)
-        return {"Authorization": f"Bearer {self._token}"}
 
     async def _call(self, method: str, url: str, *, relay: tuple[int, ...] = (), **kw: Any) -> httpx.Response | None:
         try:
             async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-                r = await client.request(method, url, headers=await self._auth(client), **kw)
+                r = await self.tokens.request(client, method, url, **kw)
         except httpx.HTTPError as exc:
             raise unavailable("order-svc") from exc
         if r.status_code == 404:
@@ -98,9 +85,7 @@ class HttpOrders:
         """identity-svc's record of a person (their email names them in the audit trail). None: no such account."""
         try:
             async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-                r = await client.get(
-                    f"{self.identity}/internal/accounts/{account_id}", headers=await self._auth(client)
-                )
+                r = await self.tokens.request(client, "GET", f"{self.identity}/internal/accounts/{account_id}")
         except httpx.HTTPError as exc:
             raise unavailable("identity-svc") from exc
         if r.status_code == 404:

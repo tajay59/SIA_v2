@@ -1,5 +1,6 @@
 """`$jsonSchema` validators for identity-svc's collections (BSD §5, §7); applied at start-up."""
 
+from cimh_common.shared_state import LOCK_SCHEMA, locks_collection
 from cimh_common.validation import ARRAY, BOOL, DATE, ID, INT, OBJECT, STRING, VERSION, document, enum, nullable
 
 ROLES = enum("admin", "staff", "user")
@@ -57,4 +58,6 @@ SCHEMAS = {
         {"type": nullable(STRING), "mergedInto": nullable(STRING)},
     ),
     "auditlog": document({"id": ID, "action": STRING, "actor": OBJECT, "entity": OBJECT, "at": DATE}),
+    # Shared state of every replica (py-common `shared_state`); written only with SHARED_STATE=mongo.
+    locks_collection("identity"): LOCK_SCHEMA,
 }

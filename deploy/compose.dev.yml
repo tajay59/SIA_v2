@@ -168,6 +168,7 @@ services:
       AUTH_MODE: own
       IDENTITY_URL: http://identity-svc:8000
       SERVICE_SECRET: dev-catalog-secret
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       MEDIA_ROOT: /srv/sia-data
       LOG_LEVEL: DEBUG
     volumes: [media:/srv/sia-data]
@@ -257,6 +258,7 @@ services:
       CATALOG_URL: http://catalog-svc:8000
       DOCUMENT_URL: http://document-svc:8000
       SERVICE_SECRET: dev-inventory-secret
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       LOG_LEVEL: DEBUG
     ports: ["127.0.0.1:18004:8000"]
     depends_on:
@@ -317,6 +319,7 @@ services:
       CATALOG_URL: http://catalog-svc:8000
       INVENTORY_URL: http://inventory-svc:8000
       SERVICE_SECRET: dev-order-secret
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       LOG_LEVEL: DEBUG
     ports: ["127.0.0.1:18005:8000"]
     depends_on:
@@ -392,6 +395,7 @@ services:
       IDENTITY_URL: http://identity-svc:8000
       ORDER_URL: http://order-svc:8000
       SERVICE_SECRET: dev-document-secret
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       KAFKA_BOOTSTRAP: kafka:9092
       DATA_DIR: /srv/sia-data
       SERVE_DIRECT: "true"
@@ -416,6 +420,7 @@ services:
       IDENTITY_URL: http://identity-svc:8000
       ORDER_URL: http://order-svc:8000
       SERVICE_SECRET: dev-document-secret
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       KAFKA_BOOTSTRAP: kafka:9092
       DATA_DIR: /srv/sia-data
     volumes: [media:/srv/sia-data]
@@ -439,6 +444,7 @@ services:
       IDENTITY_URL: http://identity-svc:8000
       CATALOG_URL: http://catalog-svc:8000
       SERVICE_SECRET: dev-notification-secret
+      SERVICE_TOKEN_URL: http://identity-svc:8000/api/identity/v1/internal/token
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SHOP_URL: http://localhost:15173

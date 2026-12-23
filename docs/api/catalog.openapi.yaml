@@ -432,7 +432,7 @@ paths:
   /internal/products/summaries:
     post:
       tags: [internal]
-      summary: Bulk product snapshots for order-svc and inventory-svc (service token)
+      summary: Bulk product snapshots for order-svc and inventory-svc (service token, scope `products:read`)
       requestBody:
         required: true
         content:
@@ -452,21 +452,21 @@ paths:
   /internal/email-lists:
     get:
       tags: [internal]
-      summary: Staff notification lists with emails (notification-svc; service token)
+      summary: Staff notification lists with emails (notification-svc; service token, scope `email-lists:read`)
       responses:
         '200': { description: Lists, content: { application/json: { schema: { $ref: '#/components/schemas/EmailLists' } } } }
 
   /internal/fees:
     get:
       tags: [internal]
-      summary: Fee settings for order-svc (service token); the `admin` fee is added once to every paid quote
+      summary: Fee settings for order-svc (service token, scope `fees:read`); the `admin` fee is added once to every paid quote
       responses:
         '200': { description: Fees, content: { application/json: { schema: { $ref: '#/components/schemas/Fees' } } } }
 
   /internal/places:
     get:
       tags: [internal]
-      summary: Site/location/shelf records for inventory-svc (service token)
+      summary: Site/location/shelf records for inventory-svc (service token, scope `places:read`)
       parameters:
         - { name: kind, in: query, schema: { type: string, enum: [site, location, shelf] } }
         - { name: site, in: query, schema: { type: string } }
@@ -480,7 +480,7 @@ paths:
               schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Place' } } } }
     put:
       tags: [internal]
-      summary: Create or update a place record (service token; inventory-svc only)
+      summary: Create or update a place record (inventory-svc; service token, scope `places:write`)
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/Place' } } }

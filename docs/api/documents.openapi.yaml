@@ -278,7 +278,7 @@ paths:
   /internal/labels:
     post:
       tags: [internal]
-      summary: Render a unit-label PDF (inventory-svc; service token)
+      summary: Render a unit-label PDF (inventory-svc; service token, scope `labels:write`)
       requestBody:
         required: true
         content:

@@ -11,9 +11,10 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
-from cimh_common.idempotency import IdempotencyStore
+from cimh_common.clients import tokens_from_env
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.shared_state import idempotency_store
 
 from . import upgrade
 from .api import router
@@ -52,13 +53,16 @@ def build_app(
             raise RuntimeError("JWKS_URL is required")
         token_verifier = build_verifier(s.jwks_url, issuer=s.issuer, redis=redis)
     if deps is None:
-        if not (s.catalog_url and s.identity_url and s.inventory_url and s.service_secret):
-            raise RuntimeError("CATALOG_URL, INVENTORY_URL, IDENTITY_URL and SERVICE_SECRET are required")
+        tokens = tokens_from_env("order")
+        if not (s.catalog_url and s.identity_url and s.inventory_url and tokens):
+            raise RuntimeError(
+                "CATALOG_URL, INVENTORY_URL, IDENTITY_URL, SERVICE_TOKEN_URL and SERVICE_SECRET are required"
+            )
         deps = HttpDeps(
             identity_url=s.identity_url,
             catalog_url=s.catalog_url,
             inventory_url=s.inventory_url,
-            secret=s.service_secret,
+            tokens=tokens,
         )
 
     store = Store(db)
@@ -100,6 +104,7 @@ def build_app(
     app.state.metrics.scrape_hooks.append(outbox_backlog_hook(app.state.metrics, {"orders": db["orders"]}))
     app.state.settings = s
     app.state.orders = OrderService(store, deps, quote_valid_days=s.quote_valid_days)
-    app.state.idempotency = IdempotencyStore(redis, prefix="ord:idem")  # Redis ACL: order owns ord:*
+    # Redis ACL: order owns ord:*. With SHARED_STATE=mongo the keys are in `idempotency_order` instead.
+    app.state.idempotency = idempotency_store("order", redis=redis, db=db, prefix="ord:idem")
     app.include_router(router, prefix=BASE)
     return app

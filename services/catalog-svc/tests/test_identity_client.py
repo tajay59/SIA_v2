@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from catalog_svc.identity_client import IdentityClient
+from cimh_common.testing import GRANT_PATH, service_tokens
 
 
 def test_lookup_caches_the_service_token_and_maps_404() -> None:
@@ -15,15 +16,17 @@ def test_lookup_caches_the_service_token_and_maps_404() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request.url.path)
-        if request.url.path.endswith("/internal/service-token"):
-            assert request.read() == b'{"service":"catalog","secret":"s3"}'
-            return httpx.Response(200, json={"token": "T", "expiresIn": 300})
+        if request.url.path == GRANT_PATH:
+            assert request.read() == b"grant_type=client_credentials&scope=accounts%3Aread&audience=stores-svc"
+            assert request.headers["Authorization"].startswith("Basic ")
+            return httpx.Response(200, json={"access_token": "T", "expires_in": 300})
         assert request.headers["Authorization"] == "Bearer T"
         if request.url.path.endswith("/USR1"):
             return httpx.Response(200, json={"id": "USR1", "role": "staff", "status": "ACTIVE"})
         return httpx.Response(404, json={"code": "NOT_FOUND"})
 
-    client = IdentityClient("http://identity:8000/", "s3", transport=httpx.MockTransport(handler))
+    transport = httpx.MockTransport(handler)
+    client = IdentityClient("http://identity:8000/", service_tokens(transport, "catalog"), transport=transport)
 
     async def run() -> tuple[object, object]:
         return await client.account("USR1"), await client.account("USR404")
@@ -31,13 +34,14 @@ def test_lookup_caches_the_service_token_and_maps_404() -> None:
     found, missing = asyncio.run(run())
     assert found == {"id": "USR1", "role": "staff", "status": "ACTIVE"}
     assert missing is None
-    assert calls.count("/api/identity/v1/internal/service-token") == 1
+    assert calls.count(GRANT_PATH) == 1
 
 
 def test_lookup_raises_when_identity_fails() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503)
 
-    client = IdentityClient("http://identity:8000", "s3", transport=httpx.MockTransport(handler))
-    with pytest.raises(httpx.HTTPStatusError):
+    transport = httpx.MockTransport(handler)
+    client = IdentityClient("http://identity:8000", service_tokens(transport, "catalog"), transport=transport)
+    with pytest.raises(httpx.HTTPError):
         asyncio.run(client.account("USR1"))

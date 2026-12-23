@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from cimh_common.errors import ProblemError
+from cimh_common.testing import GRANT_PATH, service_tokens
 from document_svc.clients import HttpOrders
 
 ORDERS = "http://order:8000/api/orders/v1/internal"
@@ -26,17 +27,18 @@ class Fake:
         self.tokens = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/internal/service-token"):
+        if request.url.path == GRANT_PATH:
             self.tokens += 1
-            return httpx.Response(200, json={"token": "svc-token", "expiresIn": 300})
+            return httpx.Response(200, json={"access_token": "svc-token", "expires_in": 300})
         self.seen.append(request)
         status, body = self.answers.get((request.method, request.url.path), (404, {"code": "NOT_FOUND"}))
         return httpx.Response(status, json=body)
 
 
 def client(fake: Fake) -> HttpOrders:
-    return HttpOrders(identity_url="http://identity:8000", order_url="http://order:8000", secret="s",
-                      transport=httpx.MockTransport(fake))  # fmt: skip
+    transport = httpx.MockTransport(fake)
+    return HttpOrders(identity_url="http://identity:8000", order_url="http://order:8000",
+                      tokens=service_tokens(transport, "document"), transport=transport)  # fmt: skip
 
 
 def run(coro: Any) -> Any:
@@ -132,8 +134,9 @@ def test_other_failures_are_503() -> None:
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
-    orders = HttpOrders(identity_url="http://identity:8000", order_url="http://order:8000", secret="s",
-                        transport=httpx.MockTransport(down))  # fmt: skip
+    transport = httpx.MockTransport(down)
+    orders = HttpOrders(identity_url="http://identity:8000", order_url="http://order:8000",
+                        tokens=service_tokens(transport, "document"), transport=transport)  # fmt: skip
     with pytest.raises(ProblemError) as err:
         run(orders.request("ORD1"))
     assert err.value.status == 503
@@ -141,12 +144,13 @@ def test_other_failures_are_503() -> None:
 
 def test_a_relayed_problem_without_json_still_carries_the_status() -> None:
     def text(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/internal/service-token"):
-            return httpx.Response(200, json={"token": "t"})
+        if request.url.path == GRANT_PATH:
+            return httpx.Response(200, json={"access_token": "t"})
         return httpx.Response(409, text="not json")
 
-    orders = HttpOrders(identity_url="http://identity:8000", order_url="http://order:8000", secret="s",
-                        transport=httpx.MockTransport(text))  # fmt: skip
+    transport = httpx.MockTransport(text)
+    orders = HttpOrders(identity_url="http://identity:8000", order_url="http://order:8000",
+                        tokens=service_tokens(transport, "document"), transport=transport)  # fmt: skip
     with pytest.raises(ProblemError) as err:
         run(orders.record_invoice("ORD1", "invoice", REC))
     assert err.value.status == 409

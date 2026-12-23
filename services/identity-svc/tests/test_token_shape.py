@@ -75,12 +75,12 @@ def test_the_issued_tokens_pass_the_shared_check(ctx: Ctx) -> None:
 
 
 def test_service_token_shape(ctx: Ctx) -> None:
-    r = ctx.client.post(ctx.url("/internal/service-token"), json={"service": "order", "secret": "o-secret"})
+    r = ctx.client_token("order")
     assert r.status_code == 200
-    token = r.json()["token"]
+    token = r.json()["access_token"]
     claims = claims_of(token)
     assert set(claims) == SERVICE_CLAIMS
-    assert (claims["sub"], claims["aud"], claims["roles"]) == ("svc:order", "stores-svc", ["service"])
+    assert (claims["sub"], claims["aud"], claims["roles"]) == ("stores-order", "stores-svc", ["service"])
     p = asyncio.run(ctx.app.state.token_verifier.verify(token))
     assert (p.role, p.sub) == ("service", "svc:order")
     # Never a person: user endpoints refuse it.

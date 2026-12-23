@@ -1151,7 +1151,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bulk product snapshots for order-svc and inventory-svc (service token) */
+        /** Bulk product snapshots for order-svc and inventory-svc (service token, scope `products:read`) */
         post: {
             parameters: {
                 query?: never;
@@ -1193,7 +1193,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Staff notification lists with emails (notification-svc; service token) */
+        /** Staff notification lists with emails (notification-svc; service token, scope `email-lists:read`) */
         get: {
             parameters: {
                 query?: never;
@@ -1229,7 +1229,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Fee settings for order-svc (service token); the `admin` fee is added once to every paid quote */
+        /** Fee settings for order-svc (service token, scope `fees:read`); the `admin` fee is added once to every paid quote */
         get: {
             parameters: {
                 query?: never;
@@ -1265,7 +1265,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Site/location/shelf records for inventory-svc (service token) */
+        /** Site/location/shelf records for inventory-svc (service token, scope `places:read`) */
         get: {
             parameters: {
                 query?: {
@@ -1294,7 +1294,7 @@ export interface paths {
                 };
             };
         };
-        /** Create or update a place record (service token; inventory-svc only) */
+        /** Create or update a place record (inventory-svc; service token, scope `places:write`) */
         put: {
             parameters: {
                 query?: never;

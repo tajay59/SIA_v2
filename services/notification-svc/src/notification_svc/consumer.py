@@ -6,6 +6,9 @@ Consumes identity.user.events, order.events, document.events, inventory.stock.ev
 Dedupe by eventId (IdempotentConsumer) plus a per-recipient sent mark (handlers.py): each email goes out once per
 event. A failed send (SMTP or a dependency down) raises, so the event goes to the retry topic and, after the
 last retry, to the DLQ (alert). Codes are claimed from identity once and never logged.
+
+NOTIFY_MODE=suite: the same topics and routing, but each mail becomes one event on NOTIFY_TOPIC for the suite's
+mail service (router.py). The event id is the same on every retry, so no per-recipient mark is kept.
 """
 
 from __future__ import annotations
@@ -20,13 +23,23 @@ from typing import Any
 from cimh_common.outbox import EventEnvelope
 from cimh_common.redis_client import redis_client
 
+from .clients import HttpDirectory, Settings, SmtpMailer
 from .handlers import Notifier
+from .router import Handles, KafkaPublisher, SuiteRouter
 
 log = logging.getLogger("notification.consumer")
 TOPICS = ["identity.user.events", "order.events", "document.events", "inventory.stock.events"]
 
 
-def make_handler(notifier: Notifier) -> Any:
+def make_target(s: Settings, redis: Any, producer: Any, directory: HttpDirectory | None = None) -> Handles:
+    """Who handles the events: the SMTP sender (default) or the router for the suite's mail service."""
+    directory = directory or HttpDirectory(s, redis)
+    if s.notify_mode == "suite":
+        return SuiteRouter(s, directory, KafkaPublisher(producer, s.notify_topic))
+    return Notifier(s, directory, SmtpMailer(s), redis)
+
+
+def make_handler(notifier: Handles) -> Any:
     async def handle(event: EventEnvelope) -> None:
         await notifier.handle(event)
 
@@ -36,23 +49,24 @@ def make_handler(notifier: Notifier) -> Any:
 async def main() -> None:
     from aiokafka import AIOKafkaProducer
 
+    from cimh_common.clients import tokens_from_env
     from cimh_common.consume_loop import kafka_security, run_service_consumer
     from cimh_common.consumer import IdempotentConsumer
     from cimh_common.logging import configure_logging
     from cimh_common.settings import env_secret
 
-    from .clients import HttpDirectory, Settings, SmtpMailer
-
     configure_logging("notification-consumer", os.environ.get("LOG_LEVEL", "INFO"))
     s = Settings.from_env()
-    if not s.service_secret:
-        raise RuntimeError("SERVICE_SECRET is required (codes, accounts, email lists)")
+    tokens = tokens_from_env("notification")
+    if tokens is None:
+        raise RuntimeError("SERVICE_TOKEN_URL and SERVICE_SECRET are required (codes, accounts, email lists)")
     redis: Any = redis_client(env_secret("REDIS_URL"))
     security = kafka_security(dict(os.environ))
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
     producer = AIOKafkaProducer(bootstrap_servers=bootstrap, acks="all", **security)
     await producer.start()
-    notifier = Notifier(s, HttpDirectory(s, redis), SmtpMailer(s), redis)
+    notifier = make_target(s, redis, producer, HttpDirectory(s, redis, tokens=tokens))
+    log.info("notify mode %s", s.notify_mode)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
