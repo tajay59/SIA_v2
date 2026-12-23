@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from catalog_svc.schemas import SCHEMAS
+from cimh_common.shared_state import ensure_ttl_indexes, locks_collection
 from cimh_common.validation import apply_validators
 
 # Customer-facing fields (ProductPublic). The `xuser` view and every public API answer use THIS list, so the
@@ -76,6 +77,7 @@ class Store:
     async def ensure_indexes(self) -> None:
         # BSD §7 validators first: the collections exist with their schema before any index or write.
         await apply_validators(self.db, SCHEMAS)
+        await ensure_ttl_indexes(self.db, [locks_collection("catalog")])
         p = self.product
         await p.create_index("id", unique=True)
         await p.create_index(

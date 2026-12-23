@@ -1,5 +1,6 @@
 """`$jsonSchema` validators for catalog-svc's collections (BSD §5, §7); applied at start-up."""
 
+from cimh_common.shared_state import LOCK_SCHEMA, locks_collection
 from cimh_common.validation import ARRAY, BOOL, COUNT, DATE, ID, INT, MONEY, STRING, VERSION, document, enum
 
 TYPES = enum("MET", "RAD", "EQUIP", "SUPP", "MISC", "PRO")
@@ -54,4 +55,6 @@ SCHEMAS = {
             "version": VERSION,
         }
     ),
+    # Shared state of every replica (py-common `shared_state`); written only with SHARED_STATE=mongo.
+    locks_collection("catalog"): LOCK_SCHEMA,
 }

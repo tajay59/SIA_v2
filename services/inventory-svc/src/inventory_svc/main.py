@@ -10,9 +10,9 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import TokenVerifier, build_verifier
-from cimh_common.idempotency import IdempotencyStore
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.shared_state import idempotency_store
 
 from .api import router
 from .config import Settings
@@ -85,6 +85,7 @@ def build_app(
     app.state.inventory = InventoryService(
         store, places, redis, cache_seconds=s.place_cache_seconds, label_pdfs=label_pdfs
     )
-    app.state.idempotency = IdempotencyStore(redis, prefix="inv:idem")  # Redis ACL: inventory owns inv:*
+    # Redis ACL: inventory owns inv:*. With SHARED_STATE=mongo the keys are in `idempotency_inventory` instead.
+    app.state.idempotency = idempotency_store("inventory", redis=redis, db=db, prefix="inv:idem")
     app.include_router(router, prefix=BASE)
     return app

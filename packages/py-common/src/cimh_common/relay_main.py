@@ -5,6 +5,8 @@
 Environment:
     MONGO_URL[_FILE], MONGO_DB (default inventory)
     REDIS_URL[_FILE]                     leader lock: only one relay per service publishes
+    SHARED_STATE                   redis (default) | mongo: the lock is kept in the collection
+                                   `locks_<RELAY_NAME>` instead, and REDIS_URL is not needed
     KAFKA_BOOTSTRAP                e.g. kafka1:9092,kafka2:9092,kafka3:9092
     RELAY_NAME                     e.g. identity (lock key and client id)
     RELAY_COLLECTIONS              e.g. accounts            (comma-separated)
@@ -23,11 +25,11 @@ import signal
 import ssl
 from typing import Any
 
-from .locks import RedisLock
+from .locks import LeaderLock
 from .logging import configure_logging
 from .outbox import OutboxRelay, topic_by_prefix
-from .redis_client import redis_client
 from .settings import env_secret
+from .shared_state import lock_factory
 
 log = logging.getLogger("cimh.relay")
 
@@ -66,7 +68,7 @@ def kafka_kwargs() -> dict[str, Any]:
     return kw
 
 
-async def run_leader(relays: list[OutboxRelay], lock: RedisLock, collections: list[Any], stop: asyncio.Event) -> None:
+async def run_leader(relays: list[OutboxRelay], lock: LeaderLock, collections: list[Any], stop: asyncio.Event) -> None:
     """Publish while holding the lock; give it up (and stop) if the lock can't be extended."""
 
     def stream_for(coll: Any) -> Any:
@@ -99,7 +101,7 @@ async def main() -> None:
     configure_logging(f"outbox-relay-{name}", os.environ.get("LOG_LEVEL", "INFO"))
     topics = topic_by_prefix(parse_topics(os.environ["RELAY_TOPICS"]))
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
-    redis = redis_client(env_secret("REDIS_URL"))
+    make_lock = lock_factory(name, db=db)
     names = [c.strip() for c in os.environ["RELAY_COLLECTIONS"].split(",") if c.strip()]
     collections = [db[n] for n in names]
 
@@ -113,7 +115,7 @@ async def main() -> None:
     await producer.start()
     try:
         while not stop.is_set():
-            lock = RedisLock(redis, f"outbox-relay:{name}", ttl_ms=15_000)
+            lock = make_lock(f"outbox-relay:{name}", 15_000)
             if await lock.acquire():
                 log.info("relay leader", extra={"collections": names})
                 relays = [OutboxRelay(c, producer, topics) for c in collections]

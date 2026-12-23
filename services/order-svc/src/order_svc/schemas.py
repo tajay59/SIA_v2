@@ -1,5 +1,6 @@
 """`$jsonSchema` validators for order-svc's collection (BSD §7 example); applied at start-up."""
 
+from cimh_common.shared_state import IDEMPOTENCY_SCHEMA, LOCK_SCHEMA, idempotency_collection, locks_collection
 from cimh_common.validation import ARRAY, DATE, ID, MONEY, STRING, VERSION, document, enum, nullable
 
 STATUSES = enum(
@@ -41,4 +42,7 @@ SCHEMAS = {
             "invoiceNumbers": {**ARRAY, "items": STRING},
         },
     ),
+    # Shared state of every replica (py-common `shared_state`); written only with SHARED_STATE=mongo.
+    idempotency_collection("order"): IDEMPOTENCY_SCHEMA,
+    locks_collection("order"): LOCK_SCHEMA,
 }

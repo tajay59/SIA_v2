@@ -1,5 +1,6 @@
 """`$jsonSchema` validators for inventory-svc's collections (BSD §5, §7); applied at start-up."""
 
+from cimh_common.shared_state import IDEMPOTENCY_SCHEMA, LOCK_SCHEMA, idempotency_collection, locks_collection
 from cimh_common.validation import ARRAY, BOOL, COUNT, DATE, ID, STRING, document, enum, nullable
 
 OPERATIONS = enum("stow", "pick", "relocate", "assign", "unassign", "reserve", "release", "adjust")
@@ -40,4 +41,7 @@ SCHEMAS = {
             "updatedAt": DATE,
         },
     ),
+    # Shared state of every replica (py-common `shared_state`); written only with SHARED_STATE=mongo.
+    idempotency_collection("inventory"): IDEMPOTENCY_SCHEMA,
+    locks_collection("inventory"): LOCK_SCHEMA,
 }

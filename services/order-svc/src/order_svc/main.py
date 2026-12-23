@@ -11,9 +11,9 @@ from fastapi import FastAPI
 
 from cimh_common.app import create_app
 from cimh_common.auth import CachedDirectory, Directory, TokenVerifier, build_verifier
-from cimh_common.idempotency import IdempotencyStore
 from cimh_common.outbox import outbox_backlog_hook
 from cimh_common.redis_client import redis_client
+from cimh_common.shared_state import idempotency_store
 
 from . import upgrade
 from .api import router
@@ -100,6 +100,7 @@ def build_app(
     app.state.metrics.scrape_hooks.append(outbox_backlog_hook(app.state.metrics, {"orders": db["orders"]}))
     app.state.settings = s
     app.state.orders = OrderService(store, deps, quote_valid_days=s.quote_valid_days)
-    app.state.idempotency = IdempotencyStore(redis, prefix="ord:idem")  # Redis ACL: order owns ord:*
+    # Redis ACL: order owns ord:*. With SHARED_STATE=mongo the keys are in `idempotency_order` instead.
+    app.state.idempotency = idempotency_store("order", redis=redis, db=db, prefix="ord:idem")
     app.include_router(router, prefix=BASE)
     return app

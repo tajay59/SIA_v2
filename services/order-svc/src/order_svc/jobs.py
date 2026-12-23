@@ -1,6 +1,6 @@
 """Scheduled jobs of order-svc.
 
-    python -m order_svc.jobs            # loop: one leader (Redis lock) runs every JOBS_INTERVAL_SECONDS
+    python -m order_svc.jobs            # loop: one leader (leader lock) runs every JOBS_INTERVAL_SECONDS
     python -m order_svc.jobs --once     # run every job once and exit (ops, tests)
 
 Jobs:
@@ -22,8 +22,6 @@ import os
 import signal
 from typing import Any
 
-from cimh_common.redis_client import redis_client
-
 from .service import OrderService
 
 log = logging.getLogger("order.jobs")
@@ -41,9 +39,9 @@ async def run_all(service: OrderService) -> dict[str, int]:
 async def main(once: bool = False) -> None:
     from pymongo import AsyncMongoClient
 
-    from cimh_common.locks import RedisLock
     from cimh_common.logging import configure_logging
     from cimh_common.settings import env_secret
+    from cimh_common.shared_state import lock_factory
 
     from .store import Store
 
@@ -53,14 +51,13 @@ async def main(once: bool = False) -> None:
     if once:
         log.info("jobs done", extra=await run_all(service))
         return
-    redis = redis_client(env_secret("REDIS_URL"))
     interval = float(os.environ.get("JOBS_INTERVAL_SECONDS", "900"))
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, stop.set)
-    lock = RedisLock(redis, "ord:jobs", ttl_ms=int(interval * 1000))
+    lock = lock_factory("order", db=db)("ord:jobs", int(interval * 1000))
     while not stop.is_set():
         if await lock.acquire():
             try:

@@ -26,7 +26,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from cimh_common.outbox import new_event
-from cimh_common.redis_client import redis_client
 
 from .privacy import strip_account
 from .service import user_ref
@@ -170,9 +169,9 @@ class Jobs:
 async def main(once: bool = False) -> None:
     from pymongo import AsyncMongoClient
 
-    from cimh_common.locks import RedisLock
     from cimh_common.logging import configure_logging
     from cimh_common.settings import env_secret
+    from cimh_common.shared_state import lock_factory
 
     configure_logging("identity-jobs", os.environ.get("LOG_LEVEL", "INFO"))
     db: Any = AsyncMongoClient(env_secret("MONGO_URL"), tz_aware=True)[os.environ.get("MONGO_DB", "inventory")]
@@ -181,14 +180,13 @@ async def main(once: bool = False) -> None:
         log.info("jobs done", extra=await jobs.run_all())
         return
 
-    redis = redis_client(env_secret("REDIS_URL"))
     interval = float(os.environ.get("JOBS_INTERVAL_SECONDS", "900"))
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, stop.set)
-    lock = RedisLock(redis, "identity:jobs", ttl_ms=int(interval * 1000))
+    lock = lock_factory("identity", db=db)("identity:jobs", int(interval * 1000))
     while not stop.is_set():
         if await lock.acquire():
             try:

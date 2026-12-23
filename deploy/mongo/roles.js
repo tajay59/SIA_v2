@@ -21,11 +21,12 @@ try {
 admin.auth("root", secret("mongo_root"));
 
 // Collection ownership (CLAUDE.md / BSD §3.1). A service only touches its own collections.
+// `idempotency_*` and `locks_*` hold the state every replica must see when SHARED_STATE=mongo.
 const OWN = {
-  identity: ["accounts", "temp", "organisations", "auditlog"],
-  catalog: ["product", "misc", "announcements"],
-  inventory: ["storage", "history", "stock"],
-  order: ["orders"],
+  identity: ["accounts", "temp", "organisations", "auditlog", "locks_identity"],
+  catalog: ["product", "misc", "announcements", "locks_catalog"],
+  inventory: ["storage", "history", "stock", "idempotency_inventory", "locks_inventory"],
+  order: ["orders", "idempotency_order", "locks_order"],
 };
 const READ_ONLY_VIEWS = { catalog: ["xuser"] };
 const RW = ["find", "insert", "update", "remove", "createIndex", "dropIndex", "listIndexes", "collStats",
