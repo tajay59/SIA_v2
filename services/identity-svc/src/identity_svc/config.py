@@ -51,6 +51,18 @@ def _origin(value: str, name: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def _app_link(value: str | None) -> str | None:
+    """`MOBILE_APP_LINK`: the one address a SIA Mobile sign-in is sent back to (an Android App Link)."""
+    link = (value or "").strip()
+    if not link:
+        return None
+    parts = urlsplit(link)
+    plain = parts.scheme == "https" and parts.hostname and parts.netloc.rpartition("@")[1] == ""
+    if not plain or parts.path in ("", "/") or "?" in link or "#" in link:
+        raise RuntimeError("MOBILE_APP_LINK must be an address like https://host/path, with no query or fragment")
+    return link
+
+
 def _list(value: str | None) -> tuple[str, ...]:
     return tuple(v.strip() for v in (value or "").split(",") if v.strip())
 
@@ -128,6 +140,8 @@ class Settings:
     session_refresh_before: int = 60  # refresh when the access token has less than this left
     session_lease_seconds: int = 20  # how long one process may hold a session's refresh
     signin_state_ttl: int = 10 * 60
+    mobile_app_link: str | None = None  # SIA Mobile's App Link; None = the app cannot sign in here (404)
+    mobile_code_ttl: int = 60  # the one-time code that link carries
     # The sign-in service's internal API (`suite_api.py`), called with this service's own client
     suite_api_urls: tuple[str, ...] = ()  # server-to-server base URLs, tried in order
     suite_api_audience: str = "auth"  # the `aud` that API asks of a service token
@@ -159,6 +173,7 @@ class Settings:
                 oidc_discovery_urls=_list(env("OIDC_DISCOVERY_URL")),
                 oidc_token_urls=_list(env("OIDC_TOKEN_URL")),
                 oidc_jwks_urls=_list(env("JWKS_URL")),
+                mobile_app_link=_app_link(env("MOBILE_APP_LINK")),
                 session_ttl=int(env("SESSION_TTL_SECONDS") or cls.session_ttl),
                 **_suite_api(),
             )

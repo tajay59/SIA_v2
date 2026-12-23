@@ -50,7 +50,8 @@ location @session_failed {
 
 # Sign-in round trip. No session check on any /auth/ route: a browser still holding the cookie of an ended
 # session must be able to sign in again. The client's Authorization is dropped all the same.
-location ~ ^/api/identity/v1/auth/(login|callback)$ {
+# SIA Mobile's start and code exchange (mobile/...) are part of it and share its limit.
+location ~ ^/api/identity/v1/auth/(login|callback|mobile/start|mobile/exchange)$ {
   limit_req zone=signin burst=10 nodelay;
   set $up ${GATEWAY_UPSTREAM_IDENTITY};
   proxy_pass http://$up;
@@ -74,6 +75,25 @@ location /api/identity/v1/auth/ {
   proxy_pass http://$up;
   include /etc/nginx/conf.d/gateway/proxy.inc;
   proxy_set_header Authorization "";
+}
+# SIA Mobile's App Link. Android asks for the first file to check that the app belongs to this host (mounted by
+# the deployment, see README.md; 404 without it). The second address is where a sign-in returns to the app; a
+# browser shows it only when the app did not open. Not logged: the address carries the one-time code.
+location = /.well-known/assetlinks.json {
+  if ($session_app != sia) { return 404; }
+  root /srv/app-links;
+  default_type application/json;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control "public, max-age=3600" always;
+  try_files /assetlinks.json =404;
+}
+location = /app/signed-in {
+  if ($session_app != sia) { return 404; }
+  access_log off;
+  default_type text/html;
+  include /etc/nginx/conf.d/gateway/headers.inc;
+  add_header Cache-Control no-store always;
+  return 200 '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SIA Mobile</title><h1>Go back to SIA Mobile</h1><p>The app did not open by itself. Open SIA Mobile and press Sign in again.</p></html>';
 }
 # The load balancer's health check: a host whose session service is not ready must leave the pool.
 location = /health {

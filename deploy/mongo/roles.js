@@ -22,10 +22,11 @@ admin.auth("root", secret("mongo_root"));
 
 // Collection ownership (CLAUDE.md / BSD §3.1). A service only touches its own collections.
 // `idempotency_*` and `locks_*` hold the state every replica must see when SHARED_STATE=mongo.
-// `sessions` and `signin_states` are the session service's (AUTH_MODE=suite); identity-svc creates their
+// `sessions`, `signin_states` and `mobile_codes` are the session service's (AUTH_MODE=suite); identity-svc creates their
 // indexes at start-up in either mode, so apply this before starting a build that has them.
 const OWN = {
-  identity: ["accounts", "temp", "organisations", "auditlog", "locks_identity", "sessions", "signin_states"],
+  identity: ["accounts", "temp", "organisations", "auditlog", "locks_identity", "sessions", "signin_states",
+             "mobile_codes"],
   catalog: ["product", "misc", "announcements", "locks_catalog"],
   inventory: ["storage", "history", "stock", "idempotency_inventory", "locks_inventory"],
   order: ["orders", "idempotency_order", "locks_order"],

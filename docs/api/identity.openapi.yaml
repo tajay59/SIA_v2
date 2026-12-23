@@ -195,6 +195,10 @@ paths:
         application knows, or an erased account), `account_conflict` (another directory entry holds the email
         address), `unavailable` (the sign-in service did not answer), `signin_failed` (anything else).
         A request whose state is unknown, used, expired or from another browser is answered 400.
+
+        A sign-in that SIA Mobile started (`/auth/mobile/start`) sets no cookie: the browser is sent to the
+        app's own link (`MOBILE_APP_LINK`, a setting) with `state` = what the app sent and either `code`, a
+        one-time code for `/auth/mobile/exchange`, or `error` with one of the codes above.
       security: []
       parameters:
         - { name: state, in: query, required: false, schema: { type: string } }
@@ -203,13 +207,112 @@ paths:
         - { name: error, in: query, required: false, schema: { type: string } }
       responses:
         '302':
-          description: Into the app (signed in), or to the app's `/login?error=<code>`
+          description: Into the app (signed in), to the app's `/login?error=<code>`, or to SIA Mobile's link
           headers:
             Location: { schema: { type: string } }
         '400':
           description: 'SIGNIN_FAILED: not a sign-in this browser started (unknown, used or expired state)'
           content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
+
+  /auth/mobile/start:
+    get:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: SIA Mobile starts a sign-in (opened in the phone's browser, not an API call)
+      description: |
+        As `GET /auth/login?app=sia`, for the Android app: the person signs in at the suite's sign-in service in
+        the system browser, and `/auth/callback` returns to the app's own link with a one-time code. The app
+        gives the S256 challenge of a PKCE verifier it keeps (RFC 7636) and a random `state` that comes back
+        unchanged. Where the browser returns to is a setting (`MOBILE_APP_LINK`), never part of the request;
+        without that setting every `/auth/mobile/` operation answers 404. Rate limited like the sign-in.
+      security: []
+      parameters:
+        - { name: code_challenge, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, enum: [S256] } }
+        - { name: state, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' } }
+      responses:
+        '302':
+          description: To the sign-in service
+          headers:
+            Location: { schema: { type: string } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '503': { $ref: './common.yaml#/components/responses/Unavailable' }
+
+  /auth/mobile/exchange:
+    post:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: SIA Mobile trades its one-time code for a session handle
+      description: |
+        The code lives 60 seconds and works once; it is bound to the challenge given at the start, and a wrong
+        verifier uses it up. The handle is sent as `Authorization: Bearer` on every API call; the gateway
+        replaces it with the access token. It is not a token, and it works only as Bearer and only for SIA (the
+        handle in a browser's cookie does not work as Bearer). It lasts just under 7 days from the sign-in
+        whatever the use, and there is no refresh: a 401 means sign in again. Rate limited like the sign-in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, codeVerifier]
+              properties:
+                code: { type: string, pattern: '^[A-Za-z0-9_-]{20,128}$' }
+                codeVerifier: { type: string, pattern: '^[A-Za-z0-9._~-]{43,128}$' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionHandle, expiresAt]
+                properties:
+                  sessionHandle: { type: string }
+                  expiresAt: { $ref: './common.yaml#/components/schemas/Timestamp' }
+        '400':
+          description: 'SIGNIN_FAILED: unknown, used or expired code, or a wrong verifier (not said which)'
+          content: { application/problem+json: { schema: { $ref: './common.yaml#/components/schemas/Problem' } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
+        '429': { $ref: './common.yaml#/components/responses/TooManyRequests' }
+
+  /auth/mobile/sign-out:
+    post:
+      x-auth-mode: suite
+      tags: [auth]
+      summary: SIA Mobile signs out
+      description: |
+        Ends the phone's session. The handle is in the body because the gateway drops `Authorization` on every
+        `/auth/` route. Answers 200 whether or not there was such a session. The app then opens `redirectTo`, the
+        sign-in service's own sign-out page, in the browser, so that the next person on the phone is asked who
+        they are.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sessionHandle]
+              properties:
+                sessionHandle: { type: string, pattern: '^[A-Za-z0-9_-]{20,128}$' }
+      responses:
+        '200':
+          description: Signed out here; open `redirectTo` in the browser
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirectTo]
+                properties:
+                  redirectTo: { type: string, format: uri }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/Unprocessable' }
 
   /auth/logout:
     post:
@@ -1029,7 +1132,8 @@ paths:
           token is still valid it is returned instead.
 
         A session handle sent as `Authorization: Bearer` is a native app's (no cookie, so no Origin or CSRF
-        check); only sessions created for such a client answer to it.
+        check); only sessions created for such a client (`/auth/mobile/exchange`) answer to it, and such a
+        handle does not work in a cookie.
       security: []
       parameters:
         - { name: X-Session-App, in: header, required: true, schema: { type: string, enum: [shop, sia] } }

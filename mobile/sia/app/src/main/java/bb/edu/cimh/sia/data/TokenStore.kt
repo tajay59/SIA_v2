@@ -11,7 +11,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Where the refresh token lives between app starts. The access token stays in memory only. */
+/**
+ * Where the refresh token lives between app starts. The access token stays in memory only. In suite mode: the
+ * session handle, and the sign-in the browser is busy with.
+ */
 interface TokenStore {
     fun load(): String?
     fun save(refreshToken: String)
@@ -33,11 +36,11 @@ class InMemoryTokenStore(private var token: String? = null) : TokenStore {
  * ciphertext is in SharedPreferences, which is excluded from backups (data_extraction_rules.xml). If the key is
  * gone (app data cleared, device restored), the token can't be opened and the user simply logs in again.
  */
-class KeystoreTokenStore(context: Context) : TokenStore {
+class KeystoreTokenStore(context: Context, private val entry: String = REFRESH) : TokenStore {
     private val prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
 
     override fun load(): String? {
-        val sealed = prefs.getString(KEY_TOKEN, null) ?: return null
+        val sealed = prefs.getString(entry, null) ?: return null
         return runCatching {
             val raw = Base64.decode(sealed, Base64.NO_WRAP)
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -53,11 +56,11 @@ class KeystoreTokenStore(context: Context) : TokenStore {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(refreshToken.toByteArray(Charsets.UTF_8))
-        prefs.edit { putString(KEY_TOKEN, Base64.encodeToString(sealed, Base64.NO_WRAP)) }
+        prefs.edit { putString(entry, Base64.encodeToString(sealed, Base64.NO_WRAP)) }
     }
 
     override fun clear() {
-        prefs.edit { remove(KEY_TOKEN) }
+        prefs.edit { remove(entry) }
     }
 
     private fun key(): SecretKey {
@@ -74,11 +77,13 @@ class KeystoreTokenStore(context: Context) : TokenStore {
         return gen.generateKey()
     }
 
-    private companion object {
-        const val KEYSTORE = "AndroidKeyStore"
-        const val ALIAS = "sia.refresh-token"
-        const val KEY_TOKEN = "refresh"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val IV_BYTES = 12
+    companion object {
+        const val REFRESH = "refresh"
+        const val HANDLE = "handle"
+        const val PENDING = "pending-sign-in"
+        private const val KEYSTORE = "AndroidKeyStore"
+        private const val ALIAS = "sia.refresh-token"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val IV_BYTES = 12
     }
 }

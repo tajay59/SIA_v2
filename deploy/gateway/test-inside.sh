@@ -7,7 +7,7 @@ set -eu
 
 apk add --no-cache -q curl >/dev/null
 rm -f /etc/nginx/conf.d/default.conf
-mkdir -p /srv/web/shop /srv/web/sia /srv/sia-data/public/products /srv/sia-data/protected
+mkdir -p /srv/web/shop /srv/web/sia /srv/sia-data/public/products /srv/sia-data/protected /srv/app-links
 echo shop-index > /srv/web/shop/index.html
 echo sia-index > /srv/web/sia/index.html
 
@@ -20,7 +20,8 @@ export GATEWAY_UPSTREAM_ORDER=127.0.0.1:9001 GATEWAY_UPSTREAM_DOCUMENT=127.0.0.1
 export GATEWAY_UPSTREAM_NOTIFICATION=127.0.0.1:9001
 export GATEWAY_TRUSTED_PROXIES=127.0.0.2 GATEWAY_BACKCHANNEL_ALLOW=127.0.0.3 GATEWAY_METRICS_ALLOW="127.0.0.4, 192.0.2.0/24"
 
-# Stub upstreams. The session stub answers by the cookie `stub`; everything else echoes what it was sent.
+# Stub upstreams. The session stub answers by the cookie `stub`, or by a phone's handle sent as Bearer;
+# everything else echoes what it was sent.
 cat > /etc/nginx/conf.d/stub.conf <<'STUB'
 server {
   listen 127.0.0.1:9001;
@@ -32,6 +33,12 @@ server {
       add_header X-Session-State active always;
       return 204;
     }
+    if ($http_authorization = "Bearer phone-handle") {
+      add_header X-Session-Authorization "Bearer stub.phone.$http_x_session_app.$http_x_original_method" always;
+      add_header X-Session-State active always;
+      return 204;
+    }
+    if ($http_authorization = "Bearer phone-ended") { return 401; }
     if ($cookie_stub = ended) { return 401; }
     if ($cookie_stub = csrf) { return 403; }
     if ($cookie_stub = down) { return 503; }
@@ -139,6 +146,26 @@ has "sign-in: the client's Authorization is dropped" "auth=[]"
 status 200 "sign-in return with an ended session's cookie" -b stub=ended "$SIA/api/identity/v1/auth/callback?code=c&state=s"
 status 200 "logout with an ended session's cookie" -X POST -b stub=ended "$SIA/api/identity/v1/auth/logout"
 
+# SIA Mobile: the handle reaches the session check as Bearer and never a service.
+PHONE='Authorization: Bearer phone-handle'
+status 200 "phone: write with a handle, no cookie, no CSRF token" -X POST -H "$PHONE" "$SIA/api/inventory/v1/scans"
+has "phone: the handle is replaced by the session's token" "auth=[Bearer stub.phone.sia.POST]"
+status 401 "phone: ended session" -H 'Authorization: Bearer phone-ended' "$SIA/api/orders/v1/requests"
+has "phone: 401 says SESSION_ENDED" '"code":"SESSION_ENDED"'
+for p in start exchange sign-out; do
+  status 200 "phone: $p runs no session check" --interface 127.0.0.6 -H 'Authorization: Bearer phone-ended' "$SIA/api/identity/v1/auth/mobile/$p"
+  has "phone: $p drops the client's Authorization" "auth=[]"
+done
+status 404 "App Link file: not mounted" "$SIA/.well-known/assetlinks.json"
+echo '[]' > /srv/app-links/assetlinks.json
+status 200 "App Link file" "$SIA/.well-known/assetlinks.json"
+hdr "App Link file is JSON" "content-type: application/json"
+status 404 "App Link file: not on the SHOP port" "$SHOP/.well-known/assetlinks.json"
+status 200 "App Link return page" "$SIA/app/signed-in?code=c&state=s"
+has "return page says what to do" "Go back to SIA Mobile"
+hdr "return page is HTML" "content-type: text/html"
+hdr "return page is not stored" "cache-control: no-store"
+
 BC=/api/identity/v1/auth/backchannel-logout
 status 403 "back-channel logout: anyone" -X POST -d logout_token=x "$SHOP$BC"
 status 403 "back-channel logout: anyone claiming the allowed address" -X POST -d logout_token=x -H 'X-Forwarded-For: 127.0.0.3' "$SHOP$BC"
@@ -192,6 +219,12 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
   [ "$(curl -s -o /dev/null -w '%{http_code}' --interface 127.0.0.5 "$SHOP/api/identity/v1/auth/login?app=shop")" = 429 ] && limited=$((limited + 1))
 done
 if [ "$limited" -ge 1 ]; then ok "sign-in is rate limited ($limited of 14 refused)"; else bad "sign-in is not rate limited"; fi
+
+limited=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --interface 127.0.0.7 -X POST "$SIA/api/identity/v1/auth/mobile/exchange")" = 429 ] && limited=$((limited + 1))
+done
+if [ "$limited" -ge 1 ]; then ok "phone: the code exchange is rate limited ($limited of 14 refused)"; else bad "phone: the code exchange is not rate limited"; fi
 
 # --- own mode, files on the volume: no session check, the request passes as sent
 render own local

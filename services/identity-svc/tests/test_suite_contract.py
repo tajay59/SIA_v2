@@ -73,7 +73,8 @@ def test_the_contract_marks_each_mode() -> None:
     assert {f"GET {BASE}/auth/login", f"GET {BASE}/auth/callback"} <= SUITE_ONLY
     assert {f"POST {BASE}/auth/backchannel-logout", f"GET {BASE}/internal/session"} <= SUITE_ONLY
     assert f"GET {BASE}/admin/registrations" in SUITE_ONLY
-    assert len(SUITE_ONLY) == 7
+    assert {f"GET {BASE}/auth/mobile/start", f"POST {BASE}/auth/mobile/exchange"} <= SUITE_ONLY
+    assert len(SUITE_ONLY) == 10
     # An operation of one mode says what the other mode answers.
     for path, item in SPEC["paths"].items():
         for method, op in item.items():

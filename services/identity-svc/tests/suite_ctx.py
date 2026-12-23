@@ -22,6 +22,7 @@ from .suite_provider import ISSUER, Client, Person, StandInProvider, make_secret
 ORIGINS = {"shop": "https://shop.test", "sia": "https://sia.test"}
 AUDIENCES = {"shop": "stores", "sia": "sia"}
 CALLBACK = BASE + "/auth/callback"
+APP_LINK = "https://sia.test/app/signed-in"
 
 
 def suite_settings(secrets: dict[str, str], **overrides: Any) -> Settings:
@@ -33,6 +34,7 @@ def suite_settings(secrets: dict[str, str], **overrides: Any) -> Settings:
         "issuer": ISSUER,
         "cookie_secure": True,
         "oidc_clients": clients,
+        "mobile_app_link": APP_LINK,
         "data_key_b64": overrides.pop("data_key_b64", None) or base64.b64encode(os.urandom(32)).decode(),
     }
     values.update(overrides)

@@ -580,9 +580,10 @@ class SessionService:
 
     # ------------------------------------------------------------------ signing in
 
-    async def begin(self, app: str, return_to: str | None) -> tuple[str, str]:
+    async def begin(self, app: str, return_to: str | None, *, mobile: dict[str, str] | None = None) -> tuple[str, str]:
         """Start a sign-in for `app`: (the sign-in service's URL to send the browser to, the binder that goes
-        into this browser's cookie). The state, nonce and PKCE verifier stay here, keyed by the state's hash."""
+        into this browser's cookie). The state, nonce and PKCE verifier stay here, keyed by the state's hash.
+        `mobile`: what SIA Mobile sent, when it started this (`mobile.py`)."""
         if app not in APPS:
             raise ProblemError(422, "VALIDATION_FAILED", "app must be shop or sia")
         client = self.client(app)
@@ -605,6 +606,7 @@ class SessionService:
                 "returnTo": safe_return_to(return_to),
                 "createdAt": now,
                 "expiresAt": now + timedelta(seconds=self.s.signin_state_ttl),
+                **({"mobile": mobile} if mobile else {}),
             }
         )
         return url, binder
@@ -668,7 +670,7 @@ class SessionService:
             raise SignInError("account_conflict", "another account holds this email address", app) from exc
         except SignInError as exc:
             raise SignInError(exc.code, exc.detail, app) from exc
-        handle = await self._create(app, principal, access, refresh)
+        handle = await self._create(app, principal, access, refresh, "mobile" if doc.get("mobile") else "web")
         self.on_event("signin", principal.role)
         return SignedIn(app, handle, str(doc.get("returnTo") or "/"), principal.sub, principal.role)
 
@@ -698,8 +700,10 @@ class SessionService:
                 "createdAt": now,
                 "updatedAt": now,
                 # The refresh tokens behind this session end a fixed time after sign-in; rotation does not
-                # extend them, so neither does a refresh here.
-                "expiresAt": now + timedelta(seconds=self.s.session_ttl),
+                # extend them, so neither does a refresh here. A phone's session starts with the life of its
+                # one-time code; the exchange gives it the rest (`mobile.py`).
+                "expiresAt": now
+                + timedelta(seconds=self.s.mobile_code_ttl if kind == "mobile" else self.s.session_ttl),
                 "version": 1,
             }
         )
@@ -823,7 +827,8 @@ class SessionService:
     # ------------------------------------------------------------------ ending
 
     async def end(self, handle: str, app: str) -> bool:
-        res = await self.sessions.delete_one({"handleHash": sha256(handle), "app": app})
+        """The session behind a browser's cookie (a phone's ends in `mobile.py`)."""
+        res = await self.sessions.delete_one({"handleHash": sha256(handle), "app": app, "kind": "web"})
         return bool(res.deleted_count)
 
     async def end_by_sid(self, sid: str, *, reason: str) -> int:

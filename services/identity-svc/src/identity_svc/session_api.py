@@ -1,7 +1,8 @@
 """HTTP layer of the session service (`AUTH_MODE=suite`); the logic is in `sessions.py`.
 
     GET  /auth/login?app=shop|sia[&returnTo=/path]   302 to the suite's sign-in service
-    GET  /auth/callback                              302 back into the app, with the session cookie
+    GET  /auth/callback                              302 back into the app, with the session cookie (or to
+                                                     SIA Mobile's link, for a sign-in it started: mobile_api.py)
     POST /auth/logout                                (in api.py: one route, two modes) -> `suite_logout`
     POST /auth/backchannel-logout                    the sign-in service ends sessions (signed logout token)
     GET  /internal/session                           the gateway's `auth_request` (its `/_session`)
@@ -39,6 +40,7 @@ from cimh_common.auth import CSRF_COOKIE, CSRF_HEADER, UNSAFE_METHODS, auth_mode
 from cimh_common.errors import ProblemError, not_found, unauthorized
 
 from .config import APPS
+from .mobile import MobileSignIn
 from .sessions import InvalidLogoutToken, ProviderUnavailable, SessionEnded, SessionService, SignInError
 
 log = logging.getLogger("identity.sessions")
@@ -87,6 +89,13 @@ def clear_session_cookies(resp: Response, request: Request, app: str) -> None:
     resp.delete_cookie(CSRF_COOKIE, path="/", **flags)
 
 
+def set_binder_cookie(resp: Response, request: Request, app: str, binder: str) -> None:
+    """Ties a sign-in to the browser that started it; read back at the callback only."""
+    max_age = request.app.state.settings.signin_state_ttl
+    flags = _cookie_flags(request)
+    resp.set_cookie(BINDER_COOKIES[app], binder, max_age=max_age, httponly=True, path=CALLBACK_PATH, **flags)
+
+
 def _origin_ok(request: Request, app: str) -> bool:
     return request.headers.get("origin", "") == sessions(request).client(app).origin
 
@@ -102,14 +111,7 @@ async def start_sign_in(
 ) -> Response:
     url, binder = await sessions(request).begin(app, returnTo)
     resp = RedirectResponse(url, status_code=302, headers=NO_STORE)
-    resp.set_cookie(
-        BINDER_COOKIES[app],
-        binder,
-        max_age=request.app.state.settings.signin_state_ttl,
-        httponly=True,
-        path=CALLBACK_PATH,
-        **_cookie_flags(request),
-    )
+    set_binder_cookie(resp, request, app, binder)
     return resp
 
 
@@ -122,6 +124,8 @@ async def finish_sign_in(request: Request) -> Response:
             raise ProblemError(400, "SIGNIN_FAILED", "Sign-in could not be completed; start again")
         params[key] = value
     binders = [v for name in BINDER_COOKIES.values() for v in cookie_values(request, name)[:MAX_CANDIDATES]]
+    mobile: MobileSignIn | None = request.app.state.mobile
+    phone = await mobile.pending(params.get("state")) if mobile else None
     try:
         done = await svc.complete(params, binders)
     except SignInError as exc:
@@ -129,12 +133,18 @@ async def finish_sign_in(request: Request) -> Response:
         if exc.app is None:
             # Not a round trip this service started for this browser: there is no app to go back to.
             raise ProblemError(400, "SIGNIN_FAILED", "Sign-in could not be completed; start again") from exc
-        target = f"{svc.client(exc.app).origin}{SIGNIN_ERROR_PATH}?{urlencode({'error': exc.code})}"
+        if mobile and phone:
+            target = mobile.link(phone, error=exc.code)
+        else:
+            target = f"{svc.client(exc.app).origin}{SIGNIN_ERROR_PATH}?{urlencode({'error': exc.code})}"
         resp = RedirectResponse(target, status_code=302, headers=NO_STORE)
         resp.delete_cookie(BINDER_COOKIES[exc.app], path=CALLBACK_PATH, httponly=True, **_cookie_flags(request))
         return resp
-    resp = RedirectResponse(svc.client(done.app).origin + done.return_to, status_code=302, headers=NO_STORE)
-    set_session_cookies(resp, request, done.app, done.handle)
+    if mobile and phone:  # no cookie: the browser only carried the sign-in, the session is the phone app's
+        resp = RedirectResponse(await mobile.issue_code(done, phone), status_code=302, headers=NO_STORE)
+    else:
+        resp = RedirectResponse(svc.client(done.app).origin + done.return_to, status_code=302, headers=NO_STORE)
+        set_session_cookies(resp, request, done.app, done.handle)
     resp.delete_cookie(BINDER_COOKIES[done.app], path=CALLBACK_PATH, httponly=True, **_cookie_flags(request))
     return resp
 

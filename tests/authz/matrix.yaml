@@ -406,6 +406,14 @@ endpoints:
     - admin
     ownership: public
     note: AUTH_MODE=suite only; redirects the browser to the suite's sign-in service
+  GET /api/identity/v1/auth/mobile/start:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; SIA Mobile's sign-in starts in the browser (PKCE challenge of the app); returns to a configured link
   POST /api/identity/v1/auth/backchannel-logout:
     roles:
     - anonymous
@@ -434,6 +442,22 @@ endpoints:
     - admin
     ownership: admin
     note: admin
+  POST /api/identity/v1/auth/mobile/exchange:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; the credential is the one-time code with its PKCE verifier
+  POST /api/identity/v1/auth/mobile/sign-out:
+    roles:
+    - anonymous
+    - user
+    - staff
+    - admin
+    ownership: public
+    note: AUTH_MODE=suite only; the credential is the session handle in the body; ends only that session
   POST /api/identity/v1/auth/password/forgot:
     roles:
     - anonymous

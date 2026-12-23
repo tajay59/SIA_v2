@@ -18,6 +18,8 @@ from . import security as sec
 from .account_sync import AccountSync, BackgroundChecks
 from .api import router
 from .config import Settings
+from .mobile import MobileSignIn
+from .mobile_api import router as mobile_router
 from .registrations import router as registrations_router
 from .service import IdentityService
 from .session_api import router as session_router
@@ -126,6 +128,9 @@ def build_app(
     app.state.sessions = session_service
     app.state.suite_api = suite_api if suite else None
     app.state.suite_profiles = SuiteProfiles(suite_api, db["organisations"]) if suite else None
+    app.state.mobile = (
+        MobileSignIn(session_service, db, s.mobile_app_link) if session_service and s.mobile_app_link else None
+    )
     if session_service is not None:
         session_service.on_event = app.state.metrics.security_event
         if suite_api is not None:
@@ -135,4 +140,5 @@ def build_app(
     app.include_router(router, prefix=BASE)
     app.include_router(session_router, prefix=BASE)
     app.include_router(registrations_router, prefix=BASE)
+    app.include_router(mobile_router, prefix=BASE)
     return app
