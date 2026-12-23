@@ -881,6 +881,10 @@ export interface paths {
          * @description Everything identity-svc holds about the caller: profile, addresses, status history and the audit trail
          *     about the account. Staff who acted on the account appear by role only. Other services add their own
          *     `sections` (order-svc: requests, quotes and files, P5). Audited as `privacy.exported`.
+         *
+         *     `AUTH_MODE=suite`: the bundle is this application's data only. The account view leaves out the sign-in
+         *     state (`mfaEnabled`, `verifiedAt`); name, email, role and organisation are the copy taken at the last
+         *     sign-in; `heldElsewhere.signInService` lists what the sign-in service holds instead.
          */
         get: {
             parameters: {
@@ -925,9 +929,15 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask for my account and personal data to be erased (password confirms; an admin carries it out)
+         * Ask for my account and personal data to be erased (password confirms, or the account's email with AUTH_MODE=suite; an admin carries it out)
          * @description Sets `erasureRequestedAt` and publishes `user.erasure_requested` (admins are emailed). Asking again changes
          *     nothing. An admin then calls `POST /admin/accounts/{accountId}/erase` (BSD §8 right to erasure).
+         *
+         *     What confirms the request depends on the mode. `AUTH_MODE=own`: `password` is required (401
+         *     `INVALID_CREDENTIALS` when it is wrong). `AUTH_MODE=suite`: this application sees no password, so `email`
+         *     is required and must be the account's own email address (case and outer spaces ignored); a missing or
+         *     different address answers 422 `VALIDATION_FAILED` with `errors[].field` = `email`, never 401. The field
+         *     the mode does not use is ignored.
          */
         post: {
             parameters: {
@@ -942,7 +952,10 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        password: string;
+                        /** @description Required with `AUTH_MODE=own` */
+                        password?: string;
+                        /** @description The account's email address, typed again. Required with `AUTH_MODE=suite` */
+                        email?: string;
                     };
                 };
             };
@@ -955,6 +968,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                422: components["responses"]["Unprocessable"];
             };
         };
         delete?: never;
@@ -1022,11 +1036,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Erase an account's personal data (admin; reason required; not yourself or the last admin)
+         * Erase an account's personal data (admin; reason required, and the account's email with AUTH_MODE=suite; not yourself or the last admin)
          * @description Removes the person's name, contact details, addresses, password and MFA secret, revokes every session,
          *     anonymises the audit entries the person made (name and IP) and publishes `user.deleted`; the emptied
          *     document is removed once the event is out. Consumers replace their copies with `[deleted]`; order-svc
          *     also cancels the person's open requests (P5). Requests stay as financial records (BSD §8).
+         *
+         *     `email` is the email address of the account being erased, typed by the admin (case and outer spaces
+         *     ignored). `AUTH_MODE=suite`: required. `AUTH_MODE=own`: optional, checked when sent. Missing (suite) or
+         *     different: 422 `VALIDATION_FAILED` with `errors[].field` = `email`, and nothing is erased. In suite mode
+         *     this erases the data held here; the account at the sign-in service is removed there.
          */
         post: {
             parameters: {
@@ -1044,7 +1063,11 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ReasonBody"];
+                    "application/json": {
+                        reason: string;
+                        /** @description Email address of the account to erase. Required with `AUTH_MODE=suite` */
+                        email?: string;
+                    };
                 };
             };
             responses: {
@@ -1058,6 +1081,7 @@ export interface paths {
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
             };
         };
         delete?: never;
@@ -2203,6 +2227,14 @@ export interface components {
                 };
             };
             notes?: string[];
+            /** @description `AUTH_MODE=suite` only: data about the person that this application does not hold, and who does */
+            heldElsewhere?: {
+                signInService?: {
+                    /** @description Kinds of data the sign-in service holds */
+                    holds: string[];
+                    note: string;
+                };
+            };
         };
         Account: components["schemas"]["AccountSummary"] & {
             version: number;
