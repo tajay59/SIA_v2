@@ -384,7 +384,7 @@ The web apps are part of the gateway image, and their sign-in mode is fixed when
 | Event | Effect | What to do |
 |---|---|---|
 | Host 2 down | None for users | Repair it; start as above |
-| Host 1 down | No uploads; events, emails, PDFs and images wait | Repair it, or start the background processes on host 2 (`--profile workers`, `CLAMD_HOST=clamav`). When host 1 is back, stop them on host 2 again. Not tried yet: rehearse it before production |
+| Host 1 down | No uploads; events, emails, PDFs and images wait | Repair it, or start the background processes on host 2 (`--profile workers`, `CLAMD_HOST=clamav`). When host 1 is back, stop them on host 2 again. `tools/suite/run.sh` tries this on every run, on one machine; rehearse it on the real hosts before production |
 | Broker down | Events wait in the outboxes; nothing is lost | Start it again. If its disk is lost, events not yet consumed are lost: create the topics again |
 | Database down | The platform is down | The shared replica set's own procedure |
 | Sign-in service down | Signed-in work stops within 15 minutes; sessions survive | They continue by themselves when it is back |

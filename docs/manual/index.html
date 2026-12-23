@@ -8439,7 +8439,7 @@ $C up -d --wait
 <tr>
 <td>Host 1 down</td>
 <td>No uploads; events, emails, PDFs and images wait</td>
-<td>Repair it, or start the background processes on host 2 (<code>--profile workers</code>, <code>CLAMD_HOST=clamav</code>). When host 1 is back, stop them on host 2 again. Not tried yet: rehearse it before production</td>
+<td>Repair it, or start the background processes on host 2 (<code>--profile workers</code>, <code>CLAMD_HOST=clamav</code>). When host 1 is back, stop them on host 2 again. <code>tools/suite/run.sh</code> tries this on every run, on one machine; rehearse it on the real hosts before production</td>
 </tr>
 <tr>
 <td>Broker down</td>
