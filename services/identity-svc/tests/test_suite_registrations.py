@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -133,6 +134,18 @@ def test_the_list_shows_who_waits_oldest_first(desk: Desk) -> None:
     ]
     Draft202012Validator(answer_schema("/admin/registrations", "get")).validate(r.json())
     assert desk.sent() == [("list", {"approver": [ADMIN], "app": ["stores", "sia"]})]
+
+
+def test_the_list_asks_by_the_configured_client_ids_and_takes_an_unknown_date(desk: Desk) -> None:
+    clients = desk.ctx.app.state.identity.s.oidc_clients
+    clients["shop"], before = replace(clients["shop"], client_id="shop-web"), clients["shop"]
+    try:
+        desk.signin.add(NEW, signup_client="shop-web", created_at=None)
+        (item,) = desk.list().json()["items"]
+    finally:
+        clients["shop"] = before
+    assert (item["app"], item["createdAt"]) == ("stores", None)
+    assert desk.sent() == [("list", {"approver": [ADMIN], "app": ["shop-web", "sia"]})]
 
 
 def test_the_list_when_the_sign_in_service_says_no_or_nothing(desk: Desk) -> None:

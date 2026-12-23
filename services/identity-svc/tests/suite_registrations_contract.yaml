@@ -25,7 +25,7 @@ list:
     department: { type: string, nullable: true }
     phone: { type: string, nullable: true }
     signup_client: { type: string, nullable: true }
-    created_at: { type: string, nullable: false }
+    created_at: { type: string, nullable: true }
 
 approve:
   method: POST

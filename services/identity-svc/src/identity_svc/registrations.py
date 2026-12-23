@@ -40,7 +40,8 @@ from .suite_api import SuiteApi, SuiteRefused, SuiteUnavailable
 
 log = logging.getLogger("identity.registrations")
 
-APPS = (AUD_SHOP, AUD_SIA)
+# Our two applications, by the name this API gives them; that service knows each by its client id (a setting).
+APPS = {"shop": AUD_SHOP, "sia": AUD_SIA}
 # What each choice on A-16 gives. Staff get every staff role: this application knows one kind of staff, and the
 # migrated staff accounts hold the same three. An administrator is made in the sign-in service only.
 ROLES: dict[str, dict[str, tuple[str, ...]]] = {
@@ -59,7 +60,7 @@ def _text(value: Any) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-def registration_view(r: dict[str, Any]) -> dict[str, Any]:
+def registration_view(r: dict[str, Any], apps: dict[str, str]) -> dict[str, Any]:
     first, last = split_name(_text(r.get("name")) or "")
     given, family = _text(r.get("given_name")), _text(r.get("family_name"))
     if given or family:
@@ -73,7 +74,7 @@ def registration_view(r: dict[str, Any]) -> dict[str, Any]:
         "country": _text(r.get("country")),
         "department": _text(r.get("department")),
         "phone": _text(r.get("phone")),
-        "app": r.get("signup_client") if r.get("signup_client") in APPS else None,
+        "app": apps.get(str(r.get("signup_client"))),
         "createdAt": _text(r.get("created_at")),
     }
 
@@ -105,10 +106,11 @@ class Registrations:
         self.api = api
         self.identity = identity
         self.directory = Directory(identity.store.db)
+        self.apps = {identity.s.oidc_clients[app].client_id: name for app, name in APPS.items()}
 
     async def pending(self, me: Principal) -> list[dict[str, Any]]:
         try:
-            found = await self.api.registrations(me.sub, APPS)
+            found = await self.api.registrations(me.sub, tuple(self.apps))
         except SuiteRefused as exc:
             if exc.status == 403:
                 raise _refused(exc) from exc
@@ -116,7 +118,7 @@ class Registrations:
             raise _list_unavailable() from exc
         except SuiteUnavailable as exc:
             raise _list_unavailable() from exc
-        return [registration_view(r) for r in found if _text(r.get("user_id"))]
+        return [registration_view(r, self.apps) for r in found if _text(r.get("user_id"))]
 
     async def approve(self, me: Principal, registration_id: str, body: ApproveRegistrationIn, trace: str) -> Any:
         name = (body.newOrganisationName or "").strip() or None
