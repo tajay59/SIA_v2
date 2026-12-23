@@ -65,7 +65,7 @@ v2 changes the order model to a **request → quote → accept → purchase → 
 4. Stack: FastAPI services, MongoDB replica set, Kafka (KRaft), Redis, nginx, local file storage on a Docker volume, deployed with **Docker Compose only** (one Compose project per host). Frontends (SHOP and SIA web) are **Vue 3 + TypeScript + Vuetify 4**. Full stack in the [TRD](TRD.md).
 5. **Roles:** exactly three: `admin`, `staff`, `user` (customer). One account has one role.
 6. Customers belong to **member-state organisations**. They type the organisation name in free text, and the admin links the account to a standard organisation record when approving it. **Users in the same organisation can see each other's requests.**
-7. **`@cimh.edu.bb` accounts skip admin approval:** they become `ACTIVE` as soon as their email is verified. They **cannot submit order requests**; an admin assigns them `staff` or `admin` for SIA access.
+7. **`@cimh.edu.bb` accounts skip admin approval** (not with the suite's sign-in service, §5.1)**:** they become `ACTIVE` as soon as their email is verified. They **cannot submit order requests**; an admin assigns them `staff` or `admin` for SIA access.
 8. No online payments. Payment and supplier purchasing happen offline; the system records the status, documents and references.
 9. Customers never see prices on product pages. Prices appear only on quotes and invoices. **Every quote is in BBD** (owner, 2026-11-16). A supplier may quote in BBD or USD; staff convert USD supplier quotes to BBD per supplier and the supplier's file stays on the request for the customer to check. Legacy requests may be USD.
 10. Existing data is migrated: the 5 existing accounts become `ACTIVE`; **all existing open orders become `SUBMITTED`**; completed orders become `DELIVERED`; cancelled orders become `CANCELLED`.
@@ -77,6 +77,20 @@ v2 changes the order model to a **request → quote → accept → purchase → 
 Priority: **Must** = launch blocker · **Should** = launch target · **Could** = post-launch.
 
 ### 5.1 Accounts and access (identity-svc)
+
+**Production will use the suite's sign-in service** (one account for every CIMH application; built, not deployed yet; TAD §3.1). The stories below stay valid, but some are then met there and not by our own screens:
+
+| Story | With the suite's sign-in service |
+|---|---|
+| A1, A2, A8 | Done on the sign-in service's pages |
+| A3, A4 | SIA still lists and decides sign-ups, **one at a time**. `@cimh.edu.bb` addresses do **not** skip the decision. Approval gives an organisation and the role customer or staff, never administrator |
+| A3a | Organisations are created and merged at the sign-in service; SIA shows them |
+| A5 | The sign-in service sends the approval emails |
+| A6 | One account and one page for SHOP, SIA and SIA Mobile. Lockout and the second factor are the sign-in service's; staff need a second factor too. A person signs in about once a week |
+| A9 | The session is deleted on the server; no token has to be revoked |
+| A10, A11 | Done at the sign-in service; access here ends at once |
+| A12 | Name, country, department and phone are changed at the sign-in service; addresses here |
+| M1 | Staff sign in through the phone's browser |
 
 | # | Title | User story | Priority | Notes |
 |---|---|---|---|---|
@@ -216,7 +230,7 @@ Screens in today's apps that are carried over: SHOP *Home, Inventory, InventoryI
 | Default quote validity? | **Resolved:** 30 days. |
 | Is there a limit on Pro Bono quantities? | **Resolved:** optional maximum per item, set by staff (C4a). |
 | Should customers in the same organisation see each other's requests? | **Resolved:** yes (O12). |
-| Should `cimh.edu.bb` accounts skip approval? | **Resolved:** yes (A3). |
+| Should `cimh.edu.bb` accounts skip approval? | **Resolved:** yes (A3); with the suite's sign-in service, no (§5.1). |
 | How should existing open orders be mapped? | **Resolved:** all to `SUBMITTED`. |
 | Which carriers? | **Resolved:** FedEx, DHL, UPS, Hand delivered, Other (name + tracking link; 2026-11-19, plan D5). |
 | Can a quote mix BBD and USD? | **Resolved:** no. One currency per request, never both. |

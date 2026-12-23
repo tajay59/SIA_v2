@@ -5,7 +5,7 @@
 | **Document status** | DRAFT |
 | **Document owner** | T. Edwards |
 | **Related documents** | [PRD](PRD.md) · [TAD](TAD.md) · [BSD](BSD.md) · [API](api/README.md) · Design Brief (planned) · [Manual](manual/index.html) |
-| **Last updated** | 2026-11-06 |
+| **Last updated** | 2026-12-23 |
 
 ---
 
@@ -44,6 +44,31 @@ Shows **what happens when someone clicks and which page comes next**, for SHOP, 
 | Narrow screens (SIA) | No page scrolls sideways at 360 px; tab strips and chip rows scroll in place and keep the active tab on screen. Tables that would clip become stacked entries: the request timeline in narrow panels, quote-builder lines (two rows below 900 px of panel, cards below 600; laid out by panel width, not window width). Long lists are capped: the dashboard queue shows 10 on phones with a link to the desk, the Places tree 40 sites with "Show all" (the open site always listed). A record opened "beside" a list (`?open=`) goes to its own page on narrow screens. Emails keep their domain whole; only the part before @ is shortened |
 | Theme | Light/dark toggle, remembered per device |
 | Announcements (SHOP + SIA) | Admin messages (A-22) at the very top of every page, above the app bar and drawer (a layout slot, nothing covered): SHOP for everyone incl. signed-out visitors and sign-in pages, SIA for signed-in staff. Up to 3 rows, alerts first, more behind "n more". Each row: icon + word (Information / Alert) + text (2 lines, More) + optional link (a product opens its page in this app: SHOP `/catalogue/<id>`, SIA `/products/<id>`; a web address opens a new tab) + optional picture at the right (2026-11-26; a product link shows the product's photo there **as the link**, a tile with a ↗ badge named by the link label, instead of link text) + optional background image under a dark wash (white text); a row with images grows to fit them, at most 300 px (pictures 72 px tall on phones), or, when the admin set a **height** (48–300 px), is exactly that tall on wide screens and scales with its width below 1100 px (half on phones, never under 40 px), with padding, text size, icon, number of lines and picture worked out from that height (text that doesn't fit ends with More, which opens the row) + the admin's **look** (Soft wash · Gradient · Strong = solid tone with its own text colour) and **motion** (owner 2026-11-26: any of light sweep every 7 s, edge glint, icon ring every 3 s / alerts 2 s, colour drift (not over a background image), background zoom, picture-badge nudge; all paused on hover and keyboard focus, none with reduced motion) + Close on information only (remembered in the browser until the message is edited). Arrives and leaves live (WebSocket; polling every 2 min if sockets fail); a reload shows it at once. New messages are read out by screen readers (alerts assertively). |
+
+### Signing in through the suite (`AUTH_MODE=suite`)
+
+The screens in this document are described for the platform's own sign-in (`own` mode: development, CI, staging demo). Production will use the suite's sign-in service instead; this is built but **not deployed yet**. In that mode SHOP, SIA and SIA Mobile have no password, sign-up or code screens of their own. All other screens are the same.
+
+| Screen | In suite mode |
+|---|---|
+| S-16 `/login`, A-21 `/login` | One button, **Sign in**, and one line: you sign in on the CIMH sign-in page, with one account for every CIMH application. The button opens that page; afterwards the person is back where they were (`returnTo`). The page never goes there by itself |
+| S-16, when a sign-in did not finish | `/login?error=…` says why: the sign-in was cancelled, the account has no access to this app, the email address belongs to another entry, the sign-in service is not available, or it failed for another reason |
+| S-13, S-14, S-15, S-17, S-18, `/mfa-setup` | Not used: the address leads to `/login`. The SHOP header's **Sign up** opens the sign-in service |
+| S-19, A-21 `/profile` | Name, country, department and phone can be read but not changed here ("Change your name on the CIMH sign-in page"). When the last three cannot be read, the page says so. **Sign-in** is a link to the person's own page at the sign-in service (email, password, second factor). Addresses, the default warehouse place and "Your data" work as before |
+| S-19, A-21, A-17: asking for or carrying out an erasure | Confirmed by typing the account's **email address**, not a password |
+| A-01, A-00 | The count and the rows of waiting accounts come from the sign-in service. A row leads to A-16 |
+| A-16 Pending accounts | Lists the sign-ups waiting at the sign-in service, `@cimh.edu.bb` addresses included. Decided **one at a time**, no bulk. Names are plain text: there is no account to open before the first sign-in. **Approve**: an organisation on record or a new name, and customer or staff (never administrator). **Deny**: a reason. If the decision could not be confirmed, reload the list before deciding again |
+| A-17 Accounts | Only people who have signed in at least once. Role, Suspend, Reactivate and "Reset two-step verification" are not here; a link opens the sign-in service's administration page. Export and Erase stay |
+| A-18 Organisations | Read only, with the same link |
+| M-01 Login | One button that opens the phone's browser. After signing in, the phone returns to the app |
+
+| Situation | In suite mode |
+|---|---|
+| Session ended (after 7 days, signed out elsewhere, suspended) | There is no silent refresh. The next call answers 401 and the person signs in again; unsaved form data is kept as before |
+| Log out | Ends the session here and then at the sign-in service, so the next person at that computer must sign in |
+| SIA Mobile after 7 days | "Signed out": sign in again. **Scans waiting in the phone are kept** and are sent after the same account signs in |
+
+Journeys: in J-01 steps 1 and 2 and all of J-11 take place on the sign-in service's pages; J-08 is one decision at a time.
 
 ## 3. SHOP: screens
 
