@@ -215,8 +215,10 @@ const detailsLine = computed(() => {
         <div v-if="open === 'details'" id="details-form" class="row-body">
           <v-form ref="detailsForm" @submit.prevent="submitDetails">
             <div class="grid">
-              <v-text-field v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
-              <v-text-field v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
+              <v-text-field v-if="suite" :model-value="details.firstname" label="First name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
+              <v-text-field v-else v-model="details.firstname" label="First name" autocomplete="given-name" :rules="[rule(nameSchema)]" :error-messages="errors.firstname" />
+              <v-text-field v-if="suite" :model-value="details.lastname" label="Last name" readonly hint="Change your name on the CIMH sign-in page" persistent-hint />
+              <v-text-field v-else v-model="details.lastname" label="Last name" autocomplete="family-name" :rules="[rule(nameSchema)]" :error-messages="errors.lastname" />
               <v-text-field v-model="details.phone" label="Phone (optional)" type="tel" autocomplete="tel" :error-messages="errors.phone" />
               <v-text-field v-model="details.department" label="Department (optional)" :error-messages="errors.department" />
               <v-autocomplete v-model="details.country" label="Country" :items="countries()" autocomplete="country" :rules="[rule(countrySchema)]" />

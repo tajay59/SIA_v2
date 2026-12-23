@@ -7,6 +7,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, call, identity, ifMatch } from './api'
+import { suiteMode } from './auth-mode'
 import { downloadJson, exportFilename } from './download'
 import { checkForm, type FormLike } from './form'
 import { useNotify } from './notify'
@@ -74,10 +75,11 @@ export function useProfile(afterLogout: string) {
 
   async function saveDetails(): Promise<boolean> {
     if (saving.value || !(await checkForm(detailsForm.value))) return false
+    // Suite mode: the name is the sign-in service's (written here at every sign-in), so it is not sent.
+    const names = suiteMode() ? {} : { firstname: details.firstname.trim(), lastname: details.lastname.trim() }
     return patch(
       {
-        firstname: details.firstname.trim(),
-        lastname: details.lastname.trim(),
+        ...names,
         phone: details.phone.trim() || null,
         department: details.department.trim() || null,
         country: details.country || null,
