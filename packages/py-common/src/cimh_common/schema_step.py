@@ -105,6 +105,8 @@ class ServiceSchema:
 def load(service: str) -> ServiceSchema:
     if service not in SERVICES:
         raise SchemaError(f"no schema declaration for {service!r} (known: {', '.join(SERVICES)})")
+    # The module name comes from the fixed table above (checked just before), never from input.
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
     schema: ServiceSchema = importlib.import_module(SERVICES[service]).SCHEMA
     return schema
 

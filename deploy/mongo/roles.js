@@ -101,13 +101,16 @@ for (const [svc, colls] of Object.entries(OWN)) {
   print(`user svc_${svc} (schema: ${MODE}): ${colls.join(", ")}`);
 }
 
-// The schema step: every schema right on the database, and no more data rights than its work needs (find and
-// update for the data upgrades, insert for its record). No remove, no dropCollection, no validation bypass.
+// The schema step: every schema right on the database, and only the data rights its work needs: its own
+// record, and find + update on the collections whose data upgrades it runs (UPGRADED; add a collection here
+// when a service's dbschema.py gains an upgrade on it). No remove, no dropCollection, no validation bypass.
 // Its password is only for the one-shot `stores-schema-*` containers, never for a running service.
-upsertRole("svc_schema", [{
-  resource: { db: "inventory", collection: "" },
-  actions: [...DATABASE_SCHEMA, ...INDEXES, "listIndexes", "find", "insert", "update"],
-}], []);
+const UPGRADED = ["orders"];
+upsertRole("svc_schema", [
+  { resource: { db: "inventory", collection: "" }, actions: [...DATABASE_SCHEMA, ...INDEXES, "listIndexes"] },
+  { resource: { db: "inventory", collection: SCHEMA_RECORD }, actions: ["find", "insert", "update"] },
+  ...UPGRADED.map((c) => ({ resource: { db: "inventory", collection: c }, actions: ["find", "update"] })),
+], []);
 let schemaPassword;
 try { schemaPassword = secret("mongo_svc_schema"); } catch (e) { schemaPassword = undefined; }
 if (schemaPassword) {

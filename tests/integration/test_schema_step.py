@@ -115,12 +115,19 @@ def catalog_app(secured: Secured, tmp_path: Path) -> tuple[Any, dict[str, str]]:
     return app, mint.bearer("staff", "USRS", email="s@cimh.edu.bb")
 
 
-def code_of(call: Any) -> int | None:
+async def _outcome(call: Any) -> Any:
+    """The error an operation ends in, or None when the server allowed it."""
     from pymongo.errors import OperationFailure
 
-    with pytest.raises(OperationFailure) as exc:
-        asyncio.run(call())
-    return exc.value.code
+    try:
+        await call
+    except OperationFailure as exc:
+        return exc
+    return None
+
+
+def code_of_async(outcome: Any) -> int | None:
+    return None if outcome is None else outcome.code
 
 
 def test_schema_account_builds_and_service_accounts_only_use(
@@ -206,6 +213,21 @@ def test_schema_account_builds_and_service_accounts_only_use(
 
         refused = asyncio.run(rights())
         assert refused == dict.fromkeys(refused, UNAUTHORIZED), refused
+
+        # The schema account is no data account: it reads and updates only what its upgrades work on.
+        async def schema_account() -> list[int | None]:
+            db = empty.db("svc_schema")
+            try:
+                assert await db["orders"].find_one({}) is None
+                return [
+                    code_of_async(await _outcome(db["accounts"].find_one({}))),
+                    code_of_async(await _outcome(db["product"].delete_many({}))),
+                    code_of_async(await _outcome(db["product"].insert_one({"id": "X"}))),
+                ]
+            finally:
+                await db.client.close()
+
+        assert asyncio.run(schema_account()) == [UNAUTHORIZED] * 3
     finally:
         root.close()
 
