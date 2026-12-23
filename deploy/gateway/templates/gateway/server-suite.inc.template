@@ -4,8 +4,10 @@
 # along (cookies, Origin, X-CSRF-Token, a phone's bearer handle), never its body.
 location = /_session {
   internal;
-  set $up ${GATEWAY_UPSTREAM_IDENTITY};
-  proxy_pass http://$up/api/identity/v1/internal/session;
+  # Its own variable: nginx shares variables between a request and this check, which runs after the request's
+  # `set $up`; setting `$up` here would send every API call to identity-svc.
+  set $session_up ${GATEWAY_UPSTREAM_IDENTITY};
+  proxy_pass http://$session_up/api/identity/v1/internal/session;
   proxy_pass_request_body off;
   proxy_http_version 1.1;
   proxy_set_header Connection "";

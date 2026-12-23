@@ -8,6 +8,7 @@
 #   tools/suite/run.sh            build, start, check, stop
 #   tools/suite/run.sh ci         the same, then the browser journeys (tests/e2e-suite)
 #   tools/suite/run.sh up         build, start and check; leave it running
+#   tools/suite/run.sh refresh gateway order   after `up`: build these again and replace them, keep the rest
 #   tools/suite/run.sh down       stop what `up` left and remove its data
 #   BUILD=0                       use the images of the last build
 #
@@ -20,8 +21,10 @@ MODE=${1:-check}
 WORK=${SUITE_DIR:-$HERE/.work}   # git-ignored: test secrets and logs
 SEC=$WORK/secrets                # SECRETS_DIR of both hosts
 PYTHON=${PYTHON:-python3}
-command -v "$PYTHON" >/dev/null || PYTHON=python
-case $MODE in check | ci | up | down) ;; *) echo "usage: run.sh [ci|up|down]" >&2; exit 2 ;; esac
+# Windows has a python3 that only opens the Store, so it must run, not just exist.
+"$PYTHON" -c "" 2>/dev/null || PYTHON=python
+"$PYTHON" -c "" 2>/dev/null || { echo "no Python found: set PYTHON=<path of python 3.11 or newer>" >&2; exit 2; }
+case $MODE in check | ci | up | down | refresh) ;; *) echo "usage: run.sh [ci|up|down|refresh <service>...]" >&2; exit 2 ;; esac
 
 SERVICES="identity catalog inventory order document notification media"
 for s in $SERVICES gateway; do export "STORES_IMAGE_$(echo "$s" | tr '[:lower:]' '[:upper:]')=stores-suite/$s:test"; done
@@ -32,7 +35,7 @@ export JWT_ISSUER=http://localhost:18200 OIDC_DISCOVERY_URL=http://signin:8000/.
 export OIDC_TOKEN_URL=http://signin:8000/token JWKS_URL=http://signin:8000/jwks.json
 export SERVICE_TOKEN_URL=http://signin:8000/token SUITE_API_URL=http://signin:8000
 export ACCOUNT_URL=http://localhost:18200/profile ACCOUNT_ADMIN_URL=http://localhost:18200/admin
-export KAFKA_BOOTSTRAP=kafka:9092 COOKIE_SECURE=false
+export KAFKA_BOOTSTRAP=kafka:9092 COOKIE_SECURE=false SIGNIN_RATE=600r/m
 # No proxy in front here. Everyone may call the back-channel path and the metrics: the lists themselves are tested
 # by deploy/gateway/test.sh, and container addresses are not known before the start.
 export TRUSTED_PROXIES=192.0.2.2 BACKCHANNEL_ALLOW=0.0.0.0/0 METRICS_ALLOW=0.0.0.0/0
@@ -40,13 +43,13 @@ export CLAMD_PUBLISHED_PORT=18310
 
 full() {
   APP_ORIGIN_SHOP=http://localhost:18101 APP_ORIGIN_SIA=http://localhost:18103 \
-    MOBILE_APP_LINK=http://localhost:18103/app/signed-in CSP_CONNECT="ws://localhost:18101 ws://localhost:18103" \
+    MOBILE_APP_LINK=https://sia.example/app/signed-in CSP_CONNECT="ws://localhost:18101 ws://localhost:18103" \
     SHOP_PORT=18101 SIA_PORT=18103 METRICS_PORT=18121 CLAMD_HOST=clamav \
     docker compose -p stores-full -f "$ROOT/deploy/compose.suite.yml" "$@"
 }
 small() {
   APP_ORIGIN_SHOP=http://localhost:18111 APP_ORIGIN_SIA=http://localhost:18113 \
-    MOBILE_APP_LINK=http://localhost:18113/app/signed-in CSP_CONNECT="ws://localhost:18111 ws://localhost:18113" \
+    MOBILE_APP_LINK=https://sia.example/app/signed-in CSP_CONNECT="ws://localhost:18111 ws://localhost:18113" \
     SHOP_PORT=18111 SIA_PORT=18113 METRICS_PORT=18131 CLAMD_HOST=host1 \
     docker compose -p stores-small -f "$ROOT/deploy/compose.suite.yml" "$@"
 }
@@ -58,6 +61,14 @@ down() {
   full --profile workers --profile schema down -v --remove-orphans >/dev/null 2>&1 || true
   small --profile workers --profile schema down -v --remove-orphans >/dev/null 2>&1 || true
 }
+dockerfile() { case $1 in gateway) echo deploy/gateway/Dockerfile ;; media) echo services/media-worker/Dockerfile ;; *) echo "services/$1-svc/Dockerfile" ;; esac; }
+if [ "$MODE" = refresh ]; then   # after `up`: build these again and replace what runs them, everything else stays
+  shift
+  for s in "$@"; do docker build -q --build-arg AUTH_MODE=suite -f "$ROOT/$(dockerfile "$s")" -t "stores-suite/$s:test" "$ROOT"; done
+  full --profile workers up -d --wait --wait-timeout 420
+  small up -d --wait --wait-timeout 180
+  exit 0
+fi
 if [ "$MODE" = down ]; then down; rm -rf "$WORK"; echo "stopped"; exit 0; fi
 
 T0=$(date +%s)
@@ -110,35 +121,41 @@ done
 for s in identity catalog inventory order document notification; do
   printf %s "$(word)" >"$WORK/signin/stores-$s"; cp "$WORK/signin/stores-$s" "$SEC/service_secret_$s"
 done
+for k in keystore:kafka truststore:ca; do
+  printf 'ssl.%s.type=PEM\nssl.%s.location=/in/pki/%s.pem\n' "${k%:*}" "${k%:*}" "${k#*:}"
+done >"$WORK/ssl.properties"; echo "security.protocol=SSL" >>"$WORK/ssl.properties"   # the broker's own (super) user
 chmod -R a+rX "$WORK"   # test values: the containers run as other users than the one that made them
 
-if [ "${BUILD:-1}" = 1 ]; then
-  step "images"
-  build() { docker build -q -f "$ROOT/$2" "${@:3}" -t "stores-suite/$1:test" "$ROOT" >/dev/null || { echo "build of $1 failed" >&2; return 1; }; }
-  pids=()
-  for s in identity catalog inventory order document notification; do build "$s" "services/$s-svc/Dockerfile" & pids+=($!); done
-  build media services/media-worker/Dockerfile & pids+=($!)
-  build gateway deploy/gateway/Dockerfile --build-arg AUTH_MODE=suite & pids+=($!)
-  for p in "${pids[@]}"; do wait "$p"; done
-fi
-
-step "stand-ins"
-standins up -d --quiet-pull --wait mongo signin >"$WORK/logs/up-standins.log" 2>&1 || { cat "$WORK/logs/up-standins.log"; exit 1; }
-standins up -d --quiet-pull kafka >>"$WORK/logs/up-standins.log" 2>&1
+step "stand-ins: MongoDB and Kafka (their set-up runs beside the next steps)"
+standins up -d --quiet-pull mongo kafka >"$WORK/logs/up-standins.log" 2>&1 || { cat "$WORK/logs/up-standins.log"; exit 1; }
 mongosh_in() { standins exec -T mongo mongosh --quiet --tls --tlsCAFile /in/pki/ca.pem --host localhost "$@"; }
 prepare_mongo() {
+  for _ in $(seq 60); do mongosh_in --eval 1 >/dev/null 2>&1 && break; sleep 1; done
   mongosh_in --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongo:27017"}]}).ok' &&
     for _ in $(seq 30); do [ "$(mongosh_in --eval 'db.hello().isWritablePrimary' | tr -d '\r')" = true ] && break; sleep 1; done
   cat "$WORK/mongo_secrets.js" "$ROOT/deploy/mongo/roles.js" >"$WORK/roles.js"
   mongosh_in --file /in/roles.js
 }
-prepare_kafka() {   # users, topics and ACLs by the repository's own script; `audit` belongs to the sign-in service
-  standins exec -T -e BOOTSTRAP=kafka:9094 -e SECRETS_DIR=/in/kafka -e USER_PREFIX=stores- -e REPLICATION=1 -e PARTITIONS=3 \
-    -e RETRY_PARTITIONS=1 -e MIN_ISR=1 -e IDEMPOTENT_WRITE_ACL=false -e ACCOUNT_EVENTS_TOPIC=audit kafka \
-    bash -c 'bash /setup/setup.sh && printf "security.protocol=SSL\nssl.keystore.type=PEM\nssl.keystore.location=/in/pki/kafka.pem\nssl.truststore.type=PEM\nssl.truststore.location=/in/pki/ca.pem\n" > /tmp/ssl.properties && /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9094 --command-config /tmp/ssl.properties --create --if-not-exists --topic audit --partitions 3 --replication-factor 1'
-}
+prepare_kafka() { standins run --rm -T kafka-setup; }   # users, topics and ACLs by the repository's own script
 prepare_mongo >"$WORK/logs/prepare-mongo.log" 2>&1 & m=$!
 prepare_kafka >"$WORK/logs/prepare-kafka.log" 2>&1 & k=$!
+if [ "${BUILD:-1}" = 1 ]; then
+  step "images"
+  build() { # name dockerfile [build arguments]; a second try covers a package index that did not answer
+    local log=$WORK/logs/build-$1.log
+    for _ in 1 2; do docker build -f "$ROOT/$2" "${@:3}" -t "stores-suite/$1:test" "$ROOT" >"$log" 2>&1 && return 0; done
+    echo "build of $1 failed"; tail -n 15 "$log"; return 1
+  }
+  group() { local p; for p in "$@"; do wait "$p"; done; }   # four at a time
+  pids=(); for s in identity catalog inventory order; do build "$s" "services/$s-svc/Dockerfile" & pids+=($!); done; group "${pids[@]}"
+  pids=(); for s in document notification; do build "$s" "services/$s-svc/Dockerfile" & pids+=($!); done
+  build media services/media-worker/Dockerfile & pids+=($!)
+  build gateway deploy/gateway/Dockerfile --build-arg AUTH_MODE=suite & pids+=($!)
+  group "${pids[@]}"
+fi
+
+step "both hosts' containers and the sign-in service"
+standins up -d --wait signin >>"$WORK/logs/up-standins.log" 2>&1 || { cat "$WORK/logs/up-standins.log"; exit 1; }
 # Make both hosts' networks (nothing starts yet) and put the stand-ins on them: the compose file stays as it is.
 full --profile workers --profile schema create --quiet-pull >"$WORK/logs/create-host1.log" 2>&1 || { tail "$WORK/logs/create-host1.log"; exit 1; }
 small create >"$WORK/logs/create-host2.log" 2>&1 || { tail "$WORK/logs/create-host2.log"; exit 1; }
@@ -147,7 +164,6 @@ for h in full small; do for s in mongo kafka signin; do
 done; done
 docker network connect --alias host1 stores-small_stores stores-full-clamav-1   # host 1's address on host 2
 wait "$m" || { tail "$WORK/logs/prepare-mongo.log"; exit 1; }
-wait "$k" || { tail "$WORK/logs/prepare-kafka.log"; exit 1; }
 
 schema() { # name of the run: every service's step, side by side; its output in one file per service
   local s pids=()
@@ -174,6 +190,7 @@ nothing_left() { ! grep -h ": changed " "$WORK"/logs/schema-second-*.log; }
 check "a second run finds nothing to change" nothing_left
 
 step "both hosts, first start"
+wait "$k" || { tail "$WORK/logs/prepare-kafka.log"; exit 1; }
 start >"$WORK/logs/up-first.log" 2>&1 || { tail -n 20 "$WORK/logs/up-first.log"; exit 1; }
 ok "every container healthy on both hosts"
 
@@ -186,6 +203,8 @@ ok "every container healthy on both hosts"
 
 step "checks"
 "$PYTHON" "$HERE/check.py" || fails=$((fails + 1))
+if "$PYTHON" -c "import httpx" 2>/dev/null; then "$PYTHON" "$HERE/mobile_journey.py" || fails=$((fails + 1))
+else docker run --rm --network host -v "$HERE/mobile_journey.py:/m.py:ro" stores-suite/identity:test python /m.py || fails=$((fails + 1)); fi
 restarts() { docker ps -aq --filter label=com.docker.compose.project="stores-$1" | xargs docker inspect -f '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' | grep -v ' 0 false$'; }
 no_restarts() { ! restarts "$1"; }
 check "host 1: nothing restarted or ran out of memory" no_restarts full

@@ -10,6 +10,7 @@
 #        identity may then read it (AUTH_MODE=suite, identity_svc.account_events)
 #        USER_PREFIX (unset): put in front of every user and group name (e.g. stores- on a shared broker, with
 #        the services' KAFKA_GROUP_PREFIX the same); the password files keep their names (kafka_<service>)
+#        JOBS (1): Kafka commands run side by side
 set -euo pipefail
 X=${USER_PREFIX:-}
 B=${BOOTSTRAP:-kafka1:9094,kafka2:9094,kafka3:9094}
@@ -28,12 +29,19 @@ until $BIN/kafka-topics.sh --bootstrap-server "$B" --command-config "$CFG" --lis
   echo "waiting for kafka"; sleep 3
 done
 
+# Each kafka-*.sh call starts a JVM. JOBS=1 (default): one after another; more: that many side by side. A failed
+# call ends the script either way.
+PIDS=()
+par() { "$@" & PIDS+=("$!"); if [ "${#PIDS[@]}" -ge "${JOBS:-1}" ]; then par_end; fi; }
+par_end() { local p; for p in "${PIDS[@]}"; do wait "$p"; done; PIDS=(); }
+
 # 1. SCRAM credentials: admin (ops, over SASL_SSL) and every service principal.
 USERS="admin identity catalog inventory order document notification media relay exporter"
 for u in $USERS; do
-  $BIN/kafka-configs.sh --bootstrap-server "$B" --command-config "$CFG" --alter --entity-type users \
-    --entity-name "$X$u" --add-config "SCRAM-SHA-512=[password=$(cat "$S/kafka_$u")]" >/dev/null
-done
+  par $BIN/kafka-configs.sh --bootstrap-server "$B" --command-config "$CFG" --alter --entity-type users \
+    --entity-name "$X$u" --add-config "SCRAM-SHA-512=[password=$(cat "$S/kafka_$u")]"
+done >/dev/null
+par_end
 echo "scram users ready"
 
 # 2. Topics (shared script; same list as dev).
@@ -42,7 +50,7 @@ BOOTSTRAP="$B" REPLICATION="${REPLICATION:-3}" COMMAND_CONFIG="$CFG" bash /setup
 # 3. ACLs: producers write only their own topics; consumers read their topics via their own group and may
 #    write (and re-read) only the retry/DLQ topics of what they consume (TAD §5.3). One kafka-acls call per
 #    rule set (each call starts a JVM), with many --topic arguments.
-acl() { $BIN/kafka-acls.sh --bootstrap-server "$B" --command-config "$CFG" --add --force "$@" >/dev/null; }
+acl() { par $BIN/kafka-acls.sh --bootstrap-server "$B" --command-config "$CFG" --add --force "$@" >/dev/null; }
 topics() { local a=(); for t in "$@"; do a+=(--topic "$t"); done; echo "${a[@]}"; }
 produce() { # principal topic...
   local p=$1; shift
@@ -82,5 +90,6 @@ consume notification notification identity.user.events order.events document.eve
 consume media media media.jobs
 acl --allow-principal "User:${X}exporter" --operation Describe --topic '*' --group '*'
 acl --allow-principal "User:${X}exporter" --operation Describe --cluster
+par_end
 echo "acls ready"
 rm -f "$CFG"

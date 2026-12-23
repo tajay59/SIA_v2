@@ -44,6 +44,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 import jwt
+from cryptography.exceptions import InvalidTag
 from pymongo.errors import DuplicateKeyError
 
 from cimh_common.auth import ALGORITHM, CIMH_DOMAIN, JwksCache, Principal, TokenVerifier, role_for
@@ -638,7 +639,11 @@ class SessionService:
         if not code:
             raise SignInError("signin_failed", "no code", app)
         try:
-            body = await self.provider.exchange_code(client, code, self.env.open(doc["verifier"], state_id))
+            verifier = self.env.open(doc["verifier"], state_id)
+        except InvalidTag as exc:
+            raise SignInError("signin_failed", "the state was sealed with another data key", app) from exc
+        try:
+            body = await self.provider.exchange_code(client, code, verifier)
         except OidcError as exc:
             raise SignInError("signin_failed", f"code refused ({exc.error})", app) from exc
         except ProviderUnavailable as exc:
@@ -678,7 +683,13 @@ class SessionService:
         return self.env.seal(json.dumps({"access": access, "refresh": refresh}), session_id)
 
     def _open(self, doc: dict[str, Any]) -> dict[str, str]:
-        tokens: dict[str, str] = json.loads(self.env.open(doc["tokens"], doc["id"]))
+        """The session's tokens. Sealed with another `DATA_KEY` (it was replaced): the person signs in again. The
+        session is kept, because the wrong key may be this process's: a host set up wrongly must not end everyone's."""
+        try:
+            tokens: dict[str, str] = json.loads(self.env.open(doc["tokens"], doc["id"]))
+        except InvalidTag as exc:
+            log.error("a session cannot be opened with this DATA_KEY")
+            raise SessionEnded() from exc
         return tokens
 
     async def _create(self, app: str, principal: Principal, access: str, refresh: str, kind: str = "web") -> str:

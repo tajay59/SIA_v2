@@ -61,7 +61,7 @@ x-relay-kafka: &relay-kafka
 x-worker: &worker
   <<: *service
   profiles: [workers]
-  healthcheck: { test: ["CMD", "true"], interval: 60s }
+  healthcheck: { test: ["CMD", "true"], interval: 60s, start_period: 10s, start_interval: 2s }
 
 x-schema: &schema
   <<: *service
@@ -92,6 +92,7 @@ services:
       GATEWAY_TRUSTED_PROXIES: ${TRUSTED_PROXIES:?the load balancer's own addresses}
       GATEWAY_BACKCHANNEL_ALLOW: ${BACKCHANNEL_ALLOW:?the sign-in service's addresses}
       GATEWAY_METRICS_ALLOW: ${METRICS_ALLOW:-}   # empty = nobody
+      GATEWAY_SIGNIN_RATE: ${SIGNIN_RATE:-30r/m}
       GATEWAY_CSP_CONNECT: ${CSP_CONNECT:-wss://$$host}
       GATEWAY_MEDIA_CACHE_SIZE: ${MEDIA_CACHE_SIZE:-512m}
     # The image cache is on a volume: on a tmpfs it would count towards mem_limit.

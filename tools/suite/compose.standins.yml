@@ -55,13 +55,38 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
-    volumes: ["${STANDIN_DIR}:/in:ro", "../../deploy/kafka:/setup:ro"]
+    volumes: ["${STANDIN_DIR}:/in:ro"]
     mem_limit: 768m
+
+  # The repository's own set-up script, once, against the stand-in broker (users stores-<service>, topics, ACLs).
+  kafka-setup:
+    profiles: [setup]
+    image: apache/kafka:3.9.0
+    # `audit` is the sign-in service's own topic.
+    entrypoint: ["bash", "-c", "bash /setup/setup.sh && /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9094 --command-config /in/ssl.properties --create --if-not-exists --topic audit --partitions 3 --replication-factor 1"]
+    environment:
+      BOOTSTRAP: kafka:9094
+      SECRETS_DIR: /in/kafka
+      USER_PREFIX: stores-
+      REPLICATION: 1
+      PARTITIONS: 3
+      RETRY_PARTITIONS: 1
+      MIN_ISR: 1
+      IDEMPOTENT_WRITE_ACL: "false"
+      ACCOUNT_EVENTS_TOPIC: audit
+      JOBS: 6
+      KAFKA_HEAP_OPTS: "-Xmx128m"
+      KAFKA_JVM_PERFORMANCE_OPTS: "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xshare:auto"
+    volumes: ["${STANDIN_DIR}:/in:ro", "../../deploy/kafka:/setup:ro"]
 
   signin:
     image: ${STORES_IMAGE_IDENTITY:?built by run.sh}   # for its Python and libraries only
     entrypoint: ["python", "/signin.py"]
-    environment: { SIGNIN_SECRETS_DIR: /in/signin, SIGNIN_ISSUER: "http://localhost:18200" }
+    environment:
+      SIGNIN_SECRETS_DIR: /in/signin
+      SIGNIN_ISSUER: http://localhost:18200
+      # Logout notices go to a gateway directly, not through the browser's addresses. The hosts share their sessions.
+      SIGNIN_BACKCHANNEL_URLS: "http://stores-full-gateway-1:8101/api/identity/v1/auth/backchannel-logout,http://stores-small-gateway-1:8101/api/identity/v1/auth/backchannel-logout"
     volumes: ["./signin.py:/signin.py:ro", "${STANDIN_DIR}:/in:ro"]
     ports: ["127.0.0.1:18200:8000"]
     healthcheck:

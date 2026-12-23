@@ -12,6 +12,7 @@ import pytest
 
 from identity_svc import sessions as sessions_module
 from identity_svc.main import BASE
+from identity_svc.security import Envelope
 from identity_svc.session_api import APP_HEADER, METHOD_HEADER, SESSION_COOKIES, STATE_HEADER, TOKEN_HEADER
 
 from .suite_ctx import ORIGINS, SuiteCtx, person, suite  # noqa: F401
@@ -41,6 +42,16 @@ def test_a_session_gets_its_access_token(suite: SuiteCtx) -> None:  # noqa: F811
     assert scheme == "Bearer"
     assert claims_of(token)["sub"] == ada.sub
     assert suite.provider.refresh_count() == 0
+
+
+def test_a_session_sealed_with_another_data_key_asks_to_sign_in_again(suite: SuiteCtx) -> None:  # noqa: F811
+    suite.sign_in("shop", person())
+    service = suite.app.state.sessions
+    ours, service.env = service.env, Envelope(None)
+    r = suite.gateway("shop")
+    assert (r.status_code, r.json()["code"]) == (401, "SESSION_ENDED")
+    service.env = ours  # it was this process that had the wrong key: the session is still there
+    assert suite.gateway("shop").status_code == 204
 
 
 def test_the_gateway_must_say_which_app(suite: SuiteCtx) -> None:  # noqa: F811
