@@ -6658,23 +6658,24 @@ export const cimhDark = {
 </tr>
 <tr>
 <td>3</td>
-<td>Import that file into the sign-in service</td>
-<td>A map: old account → new id, old organisation → new id</td>
+<td>Import that file into the sign-in service (<code>--receipt-out &lt;map&gt;</code>)</td>
+<td>A receipt, used as the map: old account → new id, old organisation → new id. It is also the way back</td>
 </tr>
 <tr>
 <td>4</td>
-<td>Convert: the command of step 1 with <code>--map &lt;map&gt;</code> and the <strong>same</strong> <code>--assign</code> and <code>--org-matches</code> files, into an empty folder</td>
+<td>Convert: the command of step 1 with <code>--map &lt;map&gt;</code> and the <strong>same</strong> <code>--assign</code>, <code>--org-matches</code> and <code>--people</code> files, into an empty folder</td>
 <td>The files to load. <strong>Exit code 3 and nothing written</strong> if an account or organisation is missing from the map</td>
 </tr>
 <tr>
 <td>5</td>
 <td>Load the data and the files</td>
-<td>With files in GridFS: <code>load_files_prod.sh</code> with <code>FILE_STORE=gridfs</code> (scans, then runs <code>files_to_gridfs.py</code>)</td>
+<td>Data: <code>load_rs0.py</code> (<a href="../runbooks/CUTOVER.md">CUTOVER §5</a>). Files: <code>load_files_rs0.py</code> (<a href="../runbooks/CUTOVER.md">CUTOVER §5</a>), then the order service's upgrades once more</td>
 </tr>
 </tbody>
 </table>
 <p><strong>Who gets what:</strong> customers become clients of SHOP. Staff get the three staff roles of SIA; admins get those and the administrator role. Staff who have an old request can also sign in to SHOP. Staff and admins belong to the organisation <code>CIMH</code>; customers with an institute address to <code>CIMH (customers)</code>.</p>
-<p><strong>Not known yet:</strong> the formats of the import file and the map are our assumption. Check them with the sign-in service's importer before the first rehearsal; they are defined in one file, <code>tools/migrate/suite_accounts.py</code>. <code>dr1.py</code> (the checks of a dry run) has not been run on <code>--mode suite</code> output, and <code>load_prod.sh</code> loads only into the stand-alone stack's own database container.</p>
+<p><strong>Who does not:</strong> accounts whose address was never confirmed are left out, or imported disabled when a request, a unit or the history names them. An admin can disable or leave out single accounts (<code>--people &lt;file&gt;</code>). Of several accounts with one address one is kept. Old passwords cannot be used by the sign-in service.</p>
+<p><strong>Formats:</strong> the import file and the map are defined in one file, <code>tools/migrate/suite_accounts.py</code>, and were tried against the sign-in service's importer with made-up people (28 December 2026). The shared database has its own loaders, <code>tools/migrate/load_rs0.py</code> for the data and <code>load_files_rs0.py</code> for the files, and <code>dr1.py</code> has checks for <code>--mode suite</code> output; all three have been run on made-up data only (CUTOVER §5, G8 to G10).</p>
 <h2 id="135-mapping-by-collection">13.5 Mapping by collection</h2>
 <p>Field-level targets are in the <a href="../BSD.md">BSD</a>. Order of execution follows dependencies.</p>
 <h3 id="m01-misc-catalog-reference-data">M01 <code>misc</code> (→ catalog reference data)</h3>
@@ -8207,7 +8208,7 @@ rs.initiate({
 <td>catalog-svc</td>
 <td>✓</td>
 <td>✓</td>
-<td>192 MB</td>
+<td>448 MB</td>
 </tr>
 <tr>
 <td>catalog-push</td>
@@ -8216,10 +8217,16 @@ rs.initiate({
 <td>128 MB</td>
 </tr>
 <tr>
-<td>inventory-svc, order-svc, document-svc</td>
+<td>inventory-svc, order-svc</td>
 <td>✓</td>
 <td>✓</td>
 <td>160 MB</td>
+</tr>
+<tr>
+<td>document-svc</td>
+<td>✓</td>
+<td>✓</td>
+<td>512 MB</td>
 </tr>
 <tr>
 <td>outbox-relay-identity</td>
@@ -8277,8 +8284,8 @@ rs.initiate({
 </tr>
 <tr>
 <td><strong>Total</strong></td>
-<td><strong>≈ 4.3 GB</strong></td>
-<td><strong>≈ 1.2 GB</strong></td>
+<td><strong>≈ 4.9 GB</strong></td>
+<td><strong>≈ 1.8 GB</strong></td>
 <td></td>
 </tr>
 </tbody>
