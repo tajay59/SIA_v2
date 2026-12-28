@@ -79,13 +79,15 @@ In production people will sign in through the suite's sign-in service (built, **
 |---|---|---|
 | 1 | Dry run: `python tools/migrate/legacy_to_v2.py <export> <out> --mode suite` (`--suite-listing <file>`: accounts and organisations the sign-in service already has) | `report.json`, section `suite`, and `org-matches.local.json`. **Exit code 1 while customers without an organisation remain** (`assign` lists their ids) |
 | 2 | An admin gives each of those customers an organisation (`--assign <file>`) and confirms organisations that already exist there (`--org-matches <file>`). Run step 1 again | Once nobody is left, the same command also writes `suite-import.json`: personal data, never commit or mail it |
-| 3 | Import that file into the sign-in service | A map: old account → new id, old organisation → new id |
-| 4 | Convert: the command of step 1 with `--map <map>` and the **same** `--assign` and `--org-matches` files, into an empty folder | The files to load. **Exit code 3 and nothing written** if an account or organisation is missing from the map |
+| 3 | Import that file into the sign-in service (`--receipt-out <map>`) | A receipt, used as the map: old account → new id, old organisation → new id. It is also the way back |
+| 4 | Convert: the command of step 1 with `--map <map>` and the **same** `--assign`, `--org-matches` and `--people` files, into an empty folder | The files to load. **Exit code 3 and nothing written** if an account or organisation is missing from the map |
 | 5 | Load the data and the files | Data: `load_rs0.py` (CUTOVER §5). Files: `load_files_rs0.py` (CUTOVER §5), then the order service's upgrades once more |
 
 **Who gets what:** customers become clients of SHOP. Staff get the three staff roles of SIA; admins get those and the administrator role. Staff who have an old request can also sign in to SHOP. Staff and admins belong to the organisation `CIMH`; customers with an institute address to `CIMH (customers)`.
 
-**Not known yet:** the formats of the import file and the map are our assumption. Check them with the sign-in service's importer before the first rehearsal; they are defined in one file, `tools/migrate/suite_accounts.py`. The shared database has its own loaders, `tools/migrate/load_rs0.py` for the data and `load_files_rs0.py` for the files, and `dr1.py` has checks for `--mode suite` output; all three have been run on made-up data only (CUTOVER §5, G8 to G10).
+**Who does not:** accounts whose address was never confirmed are left out, or imported disabled when a request, a unit or the history names them. An admin can disable or leave out single accounts (`--people <file>`). Of several accounts with one address one is kept. Old passwords cannot be used by the sign-in service.
+
+**Formats:** the import file and the map are defined in one file, `tools/migrate/suite_accounts.py`, and were tried against the sign-in service's importer with made-up people (28 December 2026). The shared database has its own loaders, `tools/migrate/load_rs0.py` for the data and `load_files_rs0.py` for the files, and `dr1.py` has checks for `--mode suite` output; all three have been run on made-up data only (CUTOVER §5, G8 to G10).
 
 ## 5. Mapping by collection
 

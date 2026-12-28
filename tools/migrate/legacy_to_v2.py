@@ -360,24 +360,29 @@ def m02_accounts(
     cimh["type"] = "met_service"
     cimh_clients = org_for(suite_accounts.CIMH_CLIENTS_NAME, "BB") if suite else None
 
+    active_ids = {o["customer"] for o in orders}
+    kept_of: dict[str, str] = {}
+    disabled: dict[str, str] = {}
+    if suite:
+        kept_of, disabled = suite_accounts.choose_accounts(accounts, active_ids, suite)
+
     # The account's organisation = the one on its most recent order (legacy accounts had no org field).
     latest: dict[str, dict[str, Any]] = {}
     for o in sorted(orders, key=lambda o: utc(o.get("ordered")) or NOW):
         for part in ("shipto", "billedto"):
             org_for(o[part].get("organization", ""), country(o[part].get("country", ""), unknown_countries))
-        latest[o["customer"]] = o
+        latest[kept_of.get(o["customer"], o["customer"])] = o  # suite: also the requests of a folded account
 
     # Legacy allowed the same email more than once (double-submitted registrations). Keep the oldest account
     # per email, or the one with orders; the others are listed for review.
-    active_ids = {o["customer"] for o in orders}
     keep: dict[str, dict[str, Any]] = {}
-    for a in sorted(accounts, key=lambda a: (a["id"] not in active_ids, a.get("timestamp") or 0)):
+    for a in sorted([] if suite else accounts, key=lambda a: (a["id"] not in active_ids, a.get("timestamp") or 0)):
         email = a["email"].strip().lower()
         if email in keep:
             rep["review"].append(f"account {a['id']}: duplicate email of {keep[email]['id']}, not migrated")
             continue
         keep[email] = a
-    kept_ids = {a["id"] for a in keep.values()}
+    kept_ids = set(kept_of.values()) if suite else {a["id"] for a in keep.values()}
 
     out = []
     for a in accounts:
@@ -444,10 +449,16 @@ def m02_accounts(
             # A directory entry: the sign-in service holds the password and the second factor.
             for gone in ("passwordHash", "legacyPasswordHash", "failedLogins"):
                 del doc[gone]
+            shops = any(kept_of.get(customer) == a["id"] for customer in active_ids)
+            why = disabled.get(a["id"])
             doc["suite"] = {
-                "roles": suite_accounts.roles_for(doc["role"], a["id"] in active_ids),
-                "emailVerified": True,
+                "roles": suite_accounts.roles_for(doc["role"], shops),
+                "emailVerified": why != "never confirmed",
             }
+            if why:
+                doc["status"], doc["statusHistory"] = "SUSPENDED", [status_change("SUSPENDED", NOW)]
+            if why == "never confirmed":
+                doc["verifiedAt"] = doc["approvedAt"] = doc["approvedBy"] = None
         out.append(doc)
     rep["counts"]["accounts"] = Counter(f"{d['role']}{'/cimh' if d['isCimh'] else ''}" for d in out)
     rep["counts"]["organisations"] = len(orgs)
@@ -820,6 +831,13 @@ def m07_orders(
     return out
 
 
+def stopped(exc: suite_accounts.SuiteMigrationError) -> int:
+    print(f"STOPPED: {exc.summary}", file=sys.stderr)
+    for line in exc.lines:
+        print(f"  {line}", file=sys.stderr)
+    return 3
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     ap.add_argument("src", type=Path)
@@ -829,13 +847,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--assign", type=Path, help="suite: organisations for customers without one")
     ap.add_argument("--org-matches", type=Path, help="suite: organisation matches confirmed by an admin")
     ap.add_argument("--suite-listing", type=Path, help="suite: accounts and organisations already there")
+    ap.add_argument("--people", type=Path, help="suite: accounts an admin wants disabled or left out")
     args = ap.parse_args(argv)
     src, dst = args.src, args.dst
     suite = None
     if args.mode == "suite":
-        suite = suite_accounts.SuiteInputs.load(args.assign, args.org_matches, args.suite_listing)
-    elif args.map_file or args.assign or args.org_matches or args.suite_listing:
-        ap.error("--map, --assign, --org-matches and --suite-listing need --mode suite")
+        try:
+            suite = suite_accounts.SuiteInputs.load(args.assign, args.org_matches, args.suite_listing, args.people)
+        except suite_accounts.SuiteMigrationError as exc:
+            return stopped(exc)
+    elif args.map_file or args.assign or args.org_matches or args.suite_listing or args.people:
+        ap.error("--map, --assign, --org-matches, --people and --suite-listing need --mode suite")
     MAPPINGS.clear()
     rep: dict[str, Any] = {"generatedAt": NOW.isoformat(), "counts": {}, "warnings": [], "review": []}
     unknown_countries: Counter = Counter()
@@ -851,14 +873,24 @@ def main(argv: list[str] | None = None) -> int:
         "misc": len(misc),
     }
 
+    if suite:
+        suite.referenced = suite_accounts.referenced_accounts(orders, storage, history, misc)
     accounts_v2, organisations = m02_accounts(accounts, orders, rep, unknown_countries, suite)
     by_acc = {a["id"]: a for a in accounts_v2}
+    # Suite: a folded account's requests, carts and list entries are the kept account's; one left out brings none.
+    alias = {a["id"]: a["id"] for a in accounts}
+    if suite:
+        kept = {a["email"]: a["id"] for a in accounts_v2}
+        alias = {a["id"]: k for a in accounts if (k := kept.get(a["email"].strip().lower()))}
+        for ref in suite.people["decidedLeftOut"]:
+            alias.pop(ref, None)
+        by_acc = {ref: by_acc[k] for ref, k in alias.items()}
     misc_v2, project_codes = m01_misc(misc, products, by_acc, rep)
     products_v2 = m03_products(products, project_codes, rep)
     by_prod = {p["id"]: p for p in products_v2}
     units, stock = m04_storage(storage, products_v2, rep)
     history_v2 = m05_history(history, units, rep)
-    orders_v2 = m06_carts(accounts, by_prod, rep) + m07_orders(
+    orders_v2 = m06_carts([a for a in accounts if a["id"] in alias], by_prod, rep) + m07_orders(
         orders, by_acc, by_prod, rep, unknown_countries, {g["id"]: g["name"] for g in organisations}
     )
     if unknown_countries:
@@ -882,27 +914,27 @@ def main(argv: list[str] | None = None) -> int:
     if suite:
         rep["mode"] = "suite"
         rep["suite"] = suite_accounts.dry_run_report(accounts_v2, organisations, suite)
+        rep["suite"]["problems"] = suite.problems
         matches = suite_accounts.organisation_matches(organisations, suite)
         try:
             if args.map_file:
+                if suite.problems:
+                    raise suite_accounts.SuiteMigrationError(
+                        "give the --people file the import file was made with; nothing was written", suite.problems
+                    )
                 if rep["suite"]["assign"]:
                     raise suite_accounts.SuiteMigrationError(
                         f"{len(rep['suite']['assign'])} customer(s) have no organisation: give the --assign file "
                         "the import file was made with; nothing was written",
                         ["accounts: " + ", ".join(rep["suite"]["assign"])],
                     )
-                kept = {a["email"]: a["id"] for a in accounts_v2}
-                alias = {a["id"]: kept[a["email"].strip().lower()] for a in accounts}
                 suite_accounts.apply_map(collections, suite_accounts.IdMap.load(args.map_file), alias, suite, rep)
             elif rep["suite"]["assign"]:
                 code = 1
             else:
                 import_file = suite_accounts.build_import(accounts_v2, organisations, suite)
         except suite_accounts.SuiteMigrationError as exc:
-            print(f"STOPPED: {exc.summary}", file=sys.stderr)
-            for line in exc.lines:
-                print(f"  {line}", file=sys.stderr)
-            return 3
+            return stopped(exc)
         dst.mkdir(parents=True, exist_ok=True)
         if not args.map_file:
             # Dry run: reports (and the import file once it can be written); the collections need the map.
@@ -935,6 +967,8 @@ def main(argv: list[str] | None = None) -> int:
             "give each one in the --assign file; the import file was not written",
             file=sys.stderr,
         )
+        for line in rep["suite"]["problems"]:
+            print(f"  {line}", file=sys.stderr)
     return code
 
 

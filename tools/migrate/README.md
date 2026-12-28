@@ -34,7 +34,8 @@ formats (import file, map, listing, matches, assignments) are documented in `sui
 to change if the importer differs.
 
 1. **Dry run**: `python tools/migrate/legacy_to_v2.py db db/v2 --mode suite [--suite-listing listing.json]
-   [--assign assign.json] [--org-matches matches.json]`. Writes only `report.json` (section `suite`: roles per
+   [--assign assign.json] [--org-matches matches.json] [--people people.json]`. The listing is what the sign-in
+   service's `organisations list --out` writes. Writes only `report.json` (section `suite`: roles per
    app, overlap with the accounts the sign-in service already has **as counts**, `assign` = ids of customers with
    no organisation) and `org-matches.local.json` (organisation names the sign-in service already has, for an
    admin to confirm by setting `use`; organisation names only, no people). **Exit code 1 while `assign` is not
@@ -43,8 +44,15 @@ to change if the importer differs.
    Staff and admins sit in the staff organisation, institute-address customers in a client one, everyone else in
    the organisation of their latest request or the assigned one. It is refused here (exit 3, ids only) where the
    importer would refuse it.
-3. Run the sign-in service's import with that file; keep the map it writes.
-4. **Conversion**: the same command plus `--map map.json`, with the **same** `--assign` and `--org-matches` files
+   **Who goes across** (`report.json`, `suite.people`, ids and counts): one account per address, capitals aside: a
+   confirmed one first, then one with requests, then the oldest; it takes over the others' requests, carts and
+   history. Two roles on one address stop the run until `--people` leaves one out. An account that was never
+   confirmed is left out, or imported disabled if requests, units or history name it. `--people` disables or
+   leaves out single accounts (test accounts, people who left). `legacyFieldsNotKnown` names account fields the
+   converter does not know: look whether one of them means "blocked". No password goes into the file.
+3. Run the sign-in service's import with that file; keep the receipt it writes (`--receipt-out`): that is the map.
+4. **Conversion**: the same command plus `--map <receipt>`, with the **same** `--assign`, `--org-matches` and
+   `--people` files
    the import file was made with (it stops otherwise), into an empty output folder (a stopped run writes nothing,
    so files of an earlier run would still be there). Every account id (accounts, requests and carts, units,
    history, email lists, picks) becomes the map's `sub` and every organisation id its `org_id`; accounts are
