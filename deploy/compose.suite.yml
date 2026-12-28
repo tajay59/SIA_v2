@@ -111,7 +111,7 @@ services:
   # nothing that matters (redis/redis.suite.conf).
   redis:
     <<: *hardening
-    image: redis:7.4.2-alpine
+    image: redis:7.4.12-alpine
     user: "999"
     command: ["redis-server", "/etc/redis/redis.conf"]
     configs: [{ source: redis-conf, target: /etc/redis/redis.conf }]

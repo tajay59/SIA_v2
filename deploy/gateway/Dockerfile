@@ -26,7 +26,7 @@ RUN case "$AUTH_MODE" in \
  && npm run build -w @cimh/shop -w @cimh/sia \
  && echo "$AUTH_MODE" > /src/web/auth-mode
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine
 # OS security fixes published after the base image was built (Trivy blocks HIGH). Runs as the image's
 # unprivileged nginx user (uid 101): every port is above 1024, and the paths nginx and the start-up scripts
 # write to belong to it (in compose they are tmpfs on a read-only root).
