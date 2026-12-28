@@ -112,6 +112,8 @@ def build_app(
         yield
         if account_checks is not None:
             await account_checks.close()
+        if session_service is not None:
+            await session_service.close()
 
     app.router.lifespan_context = lifespan
     app.state.metrics.scrape_hooks.append(outbox_backlog_hook(app.state.metrics, {"accounts": db["accounts"]}))
