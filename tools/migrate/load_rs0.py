@@ -82,6 +82,7 @@ SIGNS_OF_USE = {
 RELEASE_FIELDS = {
     "orders": ("nameKeys", "namesChecked", "invoices", "invoiceNumbers", "invoicesUpgraded", "files"),
     "product": ("images",),
+    "accounts": ("suite",),  # when identity-svc last asked the sign-in service about the person
 }
 PASSWORD_FIELDS = ("passwordHash", "legacyPasswordHash", "failedLogins")
 JSON = json_util.JSONOptions(
