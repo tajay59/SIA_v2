@@ -30,6 +30,10 @@ from cimh_common.schema_step import check_at_start
 from .dbschema import ensure_files
 
 EXT = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+# A picture needs far more memory while it is read and written again than its file has bytes. `mem_limit` in
+# deploy/compose.suite.yml has room for MAX_PICTURE_BYTES beside the service itself: change both together.
+MAX_PIXELS = 40_000_000  # as in media-worker
+MAX_PICTURE_BYTES = 250 * 2**20
 _ID = re.compile(r"^FIL[0-9A-Za-z]{10,40}$")
 _REQ = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
 
@@ -57,15 +61,35 @@ def pdf_pages(data: bytes) -> int:
         return 0
 
 
+class ImageTooLarge(ValueError):
+    pass
+
+
+def pixel_limit(mime: str, mode: str) -> int:
+    """Pixels allowed for this kind of picture, by the memory one pixel takes in `reencode` (measured 2026-12-28)."""
+    if mime == "image/webp":
+        per_pixel = 21 if mode == "RGB" else 26  # its decoder holds several copies
+    elif mime == "image/jpeg" and mode not in ("RGB", "L"):
+        per_pixel = 8  # converted: two copies
+    else:
+        per_pixel = 4
+    return min(MAX_PIXELS, MAX_PICTURE_BYTES // per_pixel)
+
+
 def reencode(data: bytes, mime: str) -> bytes:
     """Decode and re-encode an image: drops EXIF/GPS and anything appended to it. Raises on a bad image."""
     with Image.open(io.BytesIO(data)) as src:
+        limit = pixel_limit(mime, src.mode)
+        if src.width * src.height > limit:  # known from the header, before anything is decoded
+            raise ImageTooLarge(f"{src.width} x {src.height} pixels; the limit is {limit // 10**6} million")
         src.load()
         out = io.BytesIO()
         fmt = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}[mime]
         im: Image.Image = src.convert("RGB") if fmt == "JPEG" and src.mode not in ("RGB", "L") else src
         if fmt == "PNG":
             im.save(out, format=fmt)
+        elif fmt == "WEBP":
+            im.save(out, format=fmt, quality=90, method=0)  # the default method takes far more memory and time
         else:
             im.save(out, format=fmt, quality=90)
         return out.getvalue()

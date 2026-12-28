@@ -36,7 +36,18 @@ from cimh_common.outbox import EventEnvelope
 
 from . import pdfs
 from .clients import AUDIT_TOPIC, TOPIC, Orders, Publisher
-from .files import EXT, FileStore, GridFileStore, Scanner, ScannerDown, pdf_pages, reencode, safe_name, sniff
+from .files import (
+    EXT,
+    FileStore,
+    GridFileStore,
+    ImageTooLarge,
+    Scanner,
+    ScannerDown,
+    pdf_pages,
+    reencode,
+    safe_name,
+    sniff,
+)
 
 log = logging.getLogger("document")
 
@@ -81,6 +92,7 @@ class DocumentService:
     ) -> None:
         self.files, self.orders, self.publisher, self.scanner = files, orders, publisher, scanner
         self.max_bytes = max_bytes
+        self._decoding = asyncio.Lock()
         self.on_event: Callable[[str, str], None] = lambda event, role: None  # main.py → metrics
 
     # ------------------------------------------------------------------ upload
@@ -118,7 +130,10 @@ class DocumentService:
                 raise ProblemError(415, "UNSUPPORTED_FILE_TYPE", msg)
         else:
             try:
-                data = reencode(data, mime)
+                async with self._decoding:  # one at a time, and not on the event loop
+                    data = await asyncio.to_thread(reencode, data, mime)
+            except ImageTooLarge as exc:
+                raise ProblemError(413, "FILE_TOO_LARGE", f"The image is too large ({exc})") from exc
             except Exception as exc:
                 raise ProblemError(415, "UNSUPPORTED_FILE_TYPE", "The image could not be read") from exc
         meta = {
