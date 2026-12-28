@@ -54,8 +54,8 @@ to change if the importer differs.
    references go to the account that was kept. Ids that are no account of the export (old free text) are kept
    and counted (`suite.unknownAccountReferences`). Organisations nobody belongs to get no record.
 5. Load into the shared database (next section). Files (M08) need no change: file records carry request and product
-   ids only, and the file loaders (volume or `FILE_STORE=gridfs`) are the same in both modes. **Not possible yet on the
-   shared database** (CUTOVER G10): each of them takes one login, and there no login may write all it writes.
+   ids only, and `files_to_v2.py` is the same in both modes. On the shared database `load_files_rs0.py` takes its output
+   (section after next); the other file loaders take one login, and there no login may write all they write.
 
 ## The shared database (`load_rs0.py`, CUTOVER §5, G8 and G9)
 On the PC, in the checkout of the release that runs: `python tools/migrate/load_rs0.py prepare <v2>`. It checks every
@@ -75,6 +75,29 @@ data). On the host, as root, with the files in a folder of user 10001:
 Made-up data in the real sizes, for rehearsals: `python tools/migrate/made_up_export.py <empty dir>`. Tests:
 `tools/tests/test_load_rs0.py` (no database) and `test_load_rs0_mongo.py` (three members started from a `mongod` program
 on this computer, `MONGOD_BIN`; marked `integration`).
+
+## The files on the shared database (`load_files_rs0.py`, CUTOVER §5, G10)
+After the data. On the PC: `python tools/migrate/load_files_rs0.py prepare <files> --data <v2>`, where `<files>` is the
+output of `files_to_v2.py`. On the host, as root: `bash load_rs0.sh <files> files-scan`, then `files-dry-run`,
+`files-load`, `files-verify`, and `bash load_rs0.sh <v2> after`; `files-undo` is the way back.
+- **Logins:** stores-media writes the pictures, stores-document the order files and their records, stores-order and
+  stores-catalog the links on requests and products. `load --only-pictures` needs stores-media alone, for a host that has
+  only that one; everything else runs without it once the pictures are there.
+- **`prepare` looks into every file.** Damaged, empty, over 20 MB, or no PDF, JPEG, PNG or WebP by its content: it lists
+  them and writes no manifest. Then either a good copy goes into the legacy folder and `files_to_v2.py` runs again, or
+  `--leave-out` goes on without them (not loaded, not linked). `--max-mb` and `--keep-other-types` (stored as `.bin`, only
+  to be downloaded) are the other two answers. A picture called `.pdf` gets the type and the ending of a picture. A PDF
+  counts as damaged when its pages cannot be found: a locked one does too, and damage inside a page is not seen.
+- **Names:** order files are stored under the name document-svc looks for, made from the type; `files_to_v2.py` uses the
+  ending of the old file, and a `.jpeg` loaded under that name is not found (404).
+- **Order:** bytes, records, links, each complete before the next begins; all files of a request in one write. A break
+  leaves nothing a user can see or open. A second run writes nothing.
+- **`files-verify`** reads every byte back and compares links, records and files with each other, in all four directions.
+- **Not for later additions:** it refuses buckets that hold other files, so `files_to_v2.py --orders-only` for a database
+  in use still has no loader here.
+
+Made-up files, with `--bad` also ones that cannot be loaded: `python tools/migrate/made_up_files.py <empty dir>`. Tests:
+`tools/tests/test_load_files_rs0.py` and `test_load_files_rs0_mongo.py`, as above.
 
 ## DR-1 (local rehearsal, MIGRATION_PLAN §7)
 Options after the folder go to the converter, so `bash tools/migrate/dr1.sh db --mode suite --assign F --org-matches F
