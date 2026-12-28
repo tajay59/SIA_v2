@@ -13,7 +13,7 @@ import time
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -21,6 +21,7 @@ from cimh_common.auth import Principal, extract_tokens
 from cimh_common.authz import optional_principal, require_admin
 from cimh_common.blobs import BlobStore
 from cimh_common.errors import ProblemError, forbidden, unauthorized
+from cimh_common.uploads import BINARY, form_files, multipart_body, upload_form
 
 from .announcements import AnnouncementService, Client, PushHub
 from .api import IfMatch, cid, if_match, image_ext, with_etag
@@ -152,13 +153,15 @@ async def create(body: AnnouncementInput, request: Request, me: Principal = Depe
     return with_etag(await ann(request).create(me, _dump(body), cid(request)), 201)
 
 
-@admin.post("/admin/announcements/images", status_code=202, tags=["announcements"])
-async def upload_image(
-    request: Request, file: Annotated[UploadFile, File()], me: Principal = Depends(require_admin)
-) -> dict[str, Any]:
+IMAGE_BODY = multipart_body({"file": BINARY}, ["file"])
+
+
+@admin.post("/admin/announcements/images", status_code=202, tags=["announcements"], openapi_extra=IMAGE_BODY)
+async def upload_image(request: Request, me: Principal = Depends(require_admin)) -> dict[str, Any]:
     """One picture or background. Checked by its bytes here, decoded only by media-worker; poll its status."""
     s = request.app.state.settings
-    data = await file.read(s.max_image_bytes + 1)
+    async with upload_form(request, max_files=1, max_bytes=s.max_image_bytes) as form:
+        data = await form_files(form, "file")[0].read(s.max_image_bytes + 1)
     if len(data) > s.max_image_bytes:
         raise ProblemError(413, "FILE_TOO_LARGE", f"Larger than {s.max_image_bytes // 2**20} MB")
     ext = image_ext(data[:16])

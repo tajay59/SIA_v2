@@ -6,15 +6,17 @@ import re
 import secrets
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.datastructures import UploadFile
 
 from cimh_common.auth import Principal
 from cimh_common.authz import optional_principal, require_admin, require_scope, require_staff
 from cimh_common.blobs import BlobStore
 from cimh_common.clients import EMAIL_LISTS_READ, FEES_READ, PLACES_READ, PLACES_WRITE, PRODUCTS_READ
 from cimh_common.errors import ProblemError
+from cimh_common.uploads import BINARY, form_fields, form_files, multipart_body, upload_form
 
 from .media import drop_renditions
 from .service import CatalogService
@@ -286,16 +288,29 @@ async def reactivate_product(
 # ---------------------------------------------------------------- images
 
 
-@router.post("/products/{productId}/images", status_code=202, tags=["images"])
-async def upload_images(
-    productId: str,
-    request: Request,
-    files: Annotated[list[UploadFile], File()],
-    removeBackground: Annotated[bool, Form()] = False,
-    me: Principal = Depends(require_staff),
+class ImagesForm(BaseModel):
+    removeBackground: bool = False
+
+
+IMAGES_BODY = multipart_body(
+    {"files": {"type": "array", "items": BINARY}, "removeBackground": {"type": "boolean", "default": False}}, ["files"]
+)
+
+
+@router.post("/products/{productId}/images", status_code=202, tags=["images"], openapi_extra=IMAGES_BODY)
+async def upload_images(productId: str, request: Request, me: Principal = Depends(require_staff)) -> dict[str, Any]:
+    s = request.app.state.settings
+    n = s.max_images_per_upload
+    async with upload_form(request, max_files=n + 1, max_bytes=n * s.max_image_bytes) as form:
+        fields = form_fields(form, ImagesForm)
+        return await _queue_images(request, me, productId, form_files(form, "files"), fields.removeBackground)
+
+
+async def _queue_images(
+    request: Request, me: Principal, productId: str, files: list[UploadFile], removeBackground: bool
 ) -> dict[str, Any]:
     s = request.app.state.settings
-    if not files or len(files) > s.max_images_per_upload:
+    if len(files) > s.max_images_per_upload:
         raise ProblemError(422, "VALIDATION_FAILED", f"1 to {s.max_images_per_upload} images per upload")
     if await svc(request).store.product.find_one({"id": productId}, {"_id": 1}) is None:
         raise ProblemError(404, "NOT_FOUND", "Product not found")
