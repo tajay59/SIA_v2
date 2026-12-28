@@ -150,8 +150,8 @@ async def finish_sign_in(request: Request) -> Response:
 
 
 async def suite_logout(request: Request) -> Response:
-    """`POST /auth/logout` in suite mode: end this browser's session of the app the call comes from, then tell
-    the app where to send the browser to sign out of the sign-in service too."""
+    """`POST /auth/logout` in suite mode: end the sessions of both apps that came from this browser's sign-in,
+    then tell the app where to send the browser to sign out of the sign-in service too."""
     svc = sessions(request)
     origin = request.headers.get("origin", "")
     app = next((a for a in APPS if svc.client(a).origin == origin), None)
@@ -161,7 +161,7 @@ async def suite_logout(request: Request) -> Response:
     if handles:
         check_csrf(request)
     for handle in handles:
-        await svc.end(handle, app)
+        await svc.end_sign_in(handle, app)
     resp = JSONResponse({"redirectTo": await svc.provider.end_session_url(svc.client(app))}, headers=NO_STORE)
     clear_session_cookies(resp, request, app)
     return resp

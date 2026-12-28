@@ -911,6 +911,18 @@ class SessionService:
         res = await self.sessions.delete_one({"handleHash": sha256(handle), "app": app, "kind": "web"})
         return bool(res.deleted_count)
 
+    async def end_sign_in(self, handle: str, app: str) -> int:
+        """Signing out in one application: the session behind the cookie, and the other application's session
+        from the same sign-in (the same browser).
+
+        The sign-in service's own sign-out ends both too, but it can only do so while it still knows the browser.
+        Its session there ends after a while without use, long before the sessions here do; its
+        page then says "signed out of all applications" and sends no notice."""
+        doc = await self.sessions.find_one({"handleHash": sha256(handle), "app": app, "kind": "web"}, {"sid": 1})
+        if doc is None:
+            return 0
+        return await self.end_by_sid(doc["sid"], reason="logout")
+
     async def end_by_sid(self, sid: str, *, reason: str) -> int:
         """Every session (SHOP and SIA) that came from one sign-in at the sign-in service."""
         n = int((await self.sessions.delete_many({"sid": sid})).deleted_count)

@@ -321,7 +321,7 @@ paths:
       description: |
         `AUTH_MODE=own`: revokes the token's session; 204. `AUTH_MODE=suite`: works from the session cookie, not
         from a token: the request must carry the app's own `Origin` and, when there is a session, the CSRF
-        token (403 `CSRF_FAILED` otherwise); the session is deleted, the cookies are cleared, and the answer is
+        token (403 `CSRF_FAILED` otherwise); the sessions of both apps from this sign-in are deleted, the cookies are cleared, and the answer is
         200 with `redirectTo`, the sign-in service's own sign-out page, where the app sends the browser next.
         Without a session it still answers 200.
       parameters: [ { $ref: './common.yaml#/components/parameters/CsrfToken' } ]

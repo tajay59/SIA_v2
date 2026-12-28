@@ -689,7 +689,7 @@ sequenceDiagram
 
 **Refreshing.** The sign-in service treats a refresh token that is used twice as stolen. So only one process may refresh a session at a time, across both hosts: it takes a short lease on the session document. Other calls use the old token while it is still good, or wait. Only a clear refusal ends the session; an outage does not.
 
-**Signing out.** `POST /auth/logout` deletes the session and answers with the sign-in service's sign-out page, which the web app opens. When a person signs out there or is disabled there, the sign-in service calls `POST /auth/backchannel-logout`, and identity-svc deletes that person's sessions in both apps. The gateway admits this call only from the addresses in `GATEWAY_BACKCHANNEL_ALLOW`.
+**Signing out.** `POST /auth/logout` deletes the sessions of both apps from this sign-in and answers with the sign-in service's sign-out page, which the web app opens. When a person signs out there or is disabled there, the sign-in service calls `POST /auth/backchannel-logout`, and identity-svc deletes that person's sessions in both apps. The gateway admits this call only from the addresses in `GATEWAY_BACKCHANNEL_ALLOW`.
 
 **SIA Mobile.** The app opens the phone's browser at `/auth/mobile/start` with a PKCE challenge. After the sign-in the browser returns to the app's own link with a one-time code (60 seconds, works once), which the app exchanges for a session handle. It sends the handle as `Authorization: Bearer`, and the gateway swaps it for the token. A 401 means signing in again; scans waiting in the phone stay there.
 
