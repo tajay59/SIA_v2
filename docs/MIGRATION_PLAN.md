@@ -81,11 +81,11 @@ In production people will sign in through the suite's sign-in service (built, **
 | 2 | An admin gives each of those customers an organisation (`--assign <file>`) and confirms organisations that already exist there (`--org-matches <file>`). Run step 1 again | Once nobody is left, the same command also writes `suite-import.json`: personal data, never commit or mail it |
 | 3 | Import that file into the sign-in service | A map: old account → new id, old organisation → new id |
 | 4 | Convert: the command of step 1 with `--map <map>` and the **same** `--assign` and `--org-matches` files, into an empty folder | The files to load. **Exit code 3 and nothing written** if an account or organisation is missing from the map |
-| 5 | Load the data and the files | With files in GridFS: `load_files_prod.sh` with `FILE_STORE=gridfs` (scans, then runs `files_to_gridfs.py`) |
+| 5 | Load the data and the files | Data: `load_rs0.py` (CUTOVER §5). With files in GridFS: `load_files_prod.sh` with `FILE_STORE=gridfs` (scans, then runs `files_to_gridfs.py`) |
 
 **Who gets what:** customers become clients of SHOP. Staff get the three staff roles of SIA; admins get those and the administrator role. Staff who have an old request can also sign in to SHOP. Staff and admins belong to the organisation `CIMH`; customers with an institute address to `CIMH (customers)`.
 
-**Not known yet:** the formats of the import file and the map are our assumption. Check them with the sign-in service's importer before the first rehearsal; they are defined in one file, `tools/migrate/suite_accounts.py`. `dr1.py` (the checks of a dry run) has not been run on `--mode suite` output, and `load_prod.sh` loads only into the stand-alone stack's own database container.
+**Not known yet:** the formats of the import file and the map are our assumption. Check them with the sign-in service's importer before the first rehearsal; they are defined in one file, `tools/migrate/suite_accounts.py`. The shared database has its own loader, `tools/migrate/load_rs0.py`, and `dr1.py` has checks for `--mode suite` output; both have been run on made-up data only (CUTOVER §5, G8 to G10).
 
 ## 5. Mapping by collection
 

@@ -53,12 +53,33 @@ to change if the importer differs.
    the data refers to is missing from the map, listing ids and counts per field. A duplicate-email account's
    references go to the account that was kept. Ids that are no account of the export (old free text) are kept
    and counted (`suite.unknownAccountReferences`). Organisations nobody belongs to get no record.
-5. Load as above. Files (M08) need no change: file records carry request and product ids only, and the file
-   loaders (volume or `FILE_STORE=gridfs`) are the same in both modes.
+5. Load into the shared database (next section). Files (M08) need no change: file records carry request and product
+   ids only, and the file loaders (volume or `FILE_STORE=gridfs`) are the same in both modes. **Not possible yet on the
+   shared database** (CUTOVER G10): each of them takes one login, and there no login may write all it writes.
 
-`dr1.py` has not been run on `--mode suite` output.
+## The shared database (`load_rs0.py`, CUTOVER §5, G8 and G9)
+On the PC, in the checkout of the release that runs: `python tools/migrate/load_rs0.py prepare <v2>`. It checks every
+document against the services' validators and unique indexes and writes `load-manifest.json` (ids and hashes, no personal
+data). On the host, as root, with the files in a folder of user 10001:
+`bash load_rs0.sh <dir> dry-run`, then `load`, `after`, `verify`, `dr1`; `undo` is the way back.
+- **Logins:** the four service logins that own the eight collections, from the files the services mount. No other login
+  is needed; none may create or drop anything, so the schema step must have run first.
+- **It refuses** a database that somebody has used, other files than the manifest's, and another version's schema.
+- **A break** (network, election): it looks what is there and goes on, or ends with exit code 5; the same command again
+  goes on. A second run of a finished load writes nothing, whatever people changed or deleted since.
+- **`after`** (`after_load.py`) runs order-svc's data upgrades on the loaded requests, with order-svc's login: after the
+  load, and again after the files. The schema step's `--check` does not see that they are needed.
+- **`undo`** counts; `undo --write` removes the documents of this load alone, and stops if people changed any of them.
+- **`dr1.py --loaded`** makes the checks of §6 and those for ids and organisations on the filled database, reading only.
+
+Made-up data in the real sizes, for rehearsals: `python tools/migrate/made_up_export.py <empty dir>`. Tests:
+`tools/tests/test_load_rs0.py` (no database) and `test_load_rs0_mongo.py` (three members started from a `mongod` program
+on this computer, `MONGOD_BIN`; marked `integration`).
 
 ## DR-1 (local rehearsal, MIGRATION_PLAN §7)
+Options after the folder go to the converter, so `bash tools/migrate/dr1.sh db --mode suite --assign F --org-matches F
+--map F` rehearses the suite's conversion, with the checks for ids and organisations.
+
 `bash tools/migrate/dr1.sh db` (repo root; Docker + `.venv`): converts, loads into a **throwaway** MongoDB on port
 27099 (removed afterwards), runs M09 through the services' own `ensure_indexes`/`ensure_view`, and runs the §6
 checks. Output in `db/v2/`: `report.json` (ids, counts, mapping summary), `mappings.local.json` (full free-text

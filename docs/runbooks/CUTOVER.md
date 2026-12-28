@@ -82,8 +82,9 @@ Use this section when production runs behind the suite's sign-in service on two 
 | # | Gap | What is needed |
 |---|---|---|
 | G7 | The import file and the map are our assumption | Try the sign-in service's importer with a synthetic file; adjust `tools/migrate/suite_accounts.py` if it differs. Check in the same trial that the import can run without sending mail: the window and the rollback below rely on it |
-| G8 | `load_prod.sh` expects the stand-alone stack's own MongoDB container | A loader for the shared database: back up, import, count, on an account allowed to write `inventory` |
-| G9 | `dr1.py` was never run on `--mode suite` output | Run it on a dry run and extend the checks for ids and organisations |
+| G8 | `load_prod.sh` expects the stand-alone stack's own MongoDB container | **Built** `tools/migrate/load_rs0.py` with `load_rs0.sh` (2026-12-28): uses the four service logins that own the data, refuses a database in use, goes on after a break, compares counts and checksums, and `undo` takes out exactly what it loaded. Not yet run in a container or on the shared database: first run = DR-2 |
+| G9 | `dr1.py` was never run on `--mode suite` output | **Built** (2026-12-28): `dr1.py` checks ids and organisations (`--map`), and `--loaded` checks a filled database and only reads. Run on made-up data only, not on a dry run of the real export |
+| G10 | The files (0:38): `apply.js` writes `product` and `orders`, `files_to_gridfs.py` writes `files_public` and `files_protected`; each takes one connection string, and no login of the shared database may write both | A loader for the files that uses the logins of `stores-catalog`, `stores-order`, `stores-media` and `stores-document`, as `load_rs0.py` does |
 
 **Days before**
 
@@ -93,6 +94,7 @@ Use this section when production runs behind the suite's sign-in service on two 
 | T-5 d | Send the notice (MIGRATION_PLAN §9, the table for the suite) | Sent |
 | T-2 d | Database: apply `deploy/mongo/roles.js`, **before** the new build starts. Broker: topics, users and access rules (`deploy/kafka/`) | A second run changes nothing |
 | T-1 d | Schema step for each of identity, catalog, inventory, order, document, then start both hosts (INFRASTRUCTURE §15.4) | A second run of the step answers "nothing to change"; `/health` answers on both gateways |
+| T-1 d | Rehearse the load on the host with the files of the last dry run: `load_rs0.sh <dir> dry-run` | It says how many documents it would write, and nothing about use. A refusal names the collections somebody has written to: who empties them, and how, is decided now, not in the window |
 | T-1 d | Every phone: queue empty, new app installed | Each staff member confirms |
 
 **The window**
@@ -100,13 +102,15 @@ Use this section when production runs behind the suite's sign-in service on two 
 | Instead of | Do |
 |---|---|
 | 0:20 Convert | Convert the final dump again without `--map` → `suite-import.json`. Run the sign-in service's import **with mail switched off**; keep its map. Convert once more with `--map <map>` and the same `--assign` and `--org-matches` files, into an empty folder. Exit code 3 = something is missing from the map: stop and fix it |
-| 0:30 Load data | The loader of G8. Afterwards run the schema step again: "nothing to change" |
-| 0:38 Load files | `FILE_STORE=gridfs MONGO_URL_FILE=<file> APPLY=skip bash load_files_prod.sh <dir>`, then run `apply.js` against the shared database |
+| 0:28 Prepare | On the PC, in the checkout of the release that runs: `python tools/migrate/load_rs0.py prepare <v2>`; it checks every document against the validators and writes `load-manifest.json`. Keep a copy of that file: the way back needs it |
+| 0:30 Load data | The gateway closed for everybody. Copy the eight converted files, `report.json` and `load-manifest.json` to the host (folder of user 10001, mode 700) with `load_rs0.sh`, `load_rs0.py`, `after_load.py`, `dr1.py` and `suite_accounts.py` in another folder. Then as root: `bash load_rs0.sh <dir> dry-run`, `load`, `after`, `verify`, `dr1`. A break: the same command again. Then restart the Stores containers, so that no cache is older than the data |
+| 0:38 Load files | `FILE_STORE=gridfs MONGO_URL_FILE=<file> APPLY=skip bash load_files_prod.sh <dir>`, then run `apply.js` against the shared database (**G10: not possible yet with the service logins**). Then `bash load_rs0.sh <dir> after` once more: it makes the migrated invoices the current ones. The schema step's look does **not** ask for this, it says "nothing to change" |
+| 0:42 Verify | `bash load_rs0.sh <dir> verify`: every collection "equal", or "equal apart from the release's own fields" for `orders` and `product` |
 | 0:45 Role logins | One admin, one staff member and one customer who already have an account at the sign-in service |
 | 1:00 Switch | Point the load balancer at the two gateways |
 | 1:05 Smoke | Also: sign out and in again; sign in on a phone and scan once; approve a test sign-up in SIA; stop one gateway and see that the site stays up |
 | 1:15 Open | Send the invitation mails |
 
-**Rollback.** Before the switch nothing is visible to anyone: empty `inventory`, start the legacy app. The imported accounts may stay at the sign-in service, because no mail has gone out. After the switch MIGRATION_PLAN §10 applies; people then use their old password on the legacy app again.
+**Rollback.** Before the switch nothing is visible to anyone: `bash load_rs0.sh <dir> undo` shows what would go, `undo --write` takes it out (it needs `load-manifest.json` alone, and stops at documents somebody changed since), then start the legacy app. Files already loaded are not touched by it. The imported accounts may stay at the sign-in service, because no mail has gone out. After the switch MIGRATION_PLAN §10 applies; people then use their old password on the legacy app again.
 
 **Afterwards.** Delete `suite-import.json`, the map and every converted file together with the dump. Seven days after the mails, ask the sign-in service's administrator who has not set a password yet.

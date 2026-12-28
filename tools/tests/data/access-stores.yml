@@ -1,0 +1,67 @@
+# The Stores logins and roles of the shared database, as its administration sets them up (28 December 2026). For
+# tests only: that set-up is the one that counts.
+# test_load_rs0.py compares the two when ACCESS_YML names the kit's file.
+roles:
+  svc_stores_identity:
+    privileges:
+      inventory.stores_schema: [find]
+      inventory.accounts: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.temp: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.organisations: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.auditlog: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.sessions: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.signin_states: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.mobile_codes: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.locks_identity: [find, insert, update, remove, listIndexes, collStats, changeStream]
+  svc_stores_catalog:
+    privileges:
+      inventory.stores_schema: [find]
+      inventory.product: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.misc: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.announcements: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.xuser: [find]
+      inventory.locks_catalog: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.files_incoming.files: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.files_incoming.chunks: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.files_public.files: [find, remove, listIndexes]
+      inventory.files_public.chunks: [find, remove, listIndexes]
+  svc_stores_inventory:
+    privileges:
+      inventory.stores_schema: [find]
+      inventory.storage: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.history: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.stock: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.idempotency_inventory: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.locks_inventory: [find, insert, update, remove, listIndexes, collStats, changeStream]
+  svc_stores_order:
+    privileges:
+      inventory.stores_schema: [find]
+      inventory.orders: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.idempotency_order: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.locks_order: [find, insert, update, remove, listIndexes, collStats, changeStream]
+  svc_stores_document:
+    privileges:
+      inventory.stores_schema: [find]
+      inventory.files_protected.files: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.files_protected.chunks: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.files_meta: [find, insert, update, remove, listIndexes, collStats, changeStream]
+  svc_stores_media:
+    privileges:
+      inventory.stores_schema: [find]
+      inventory.files_public.files: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.files_public.chunks: [find, insert, update, remove, listIndexes, collStats, changeStream]
+      inventory.files_incoming.files: [find, remove]
+      inventory.files_incoming.chunks: [find, remove]
+  schema_stores:
+    privileges:
+      inventory.*: [createCollection, collMod, listCollections, createIndex, dropIndex, listIndexes]
+      inventory.stores_schema: [find, insert, update]
+      inventory.orders: [find, update]
+users:
+  stores-identity: {role: svc_stores_identity}
+  stores-catalog: {role: svc_stores_catalog}
+  stores-inventory: {role: svc_stores_inventory}
+  stores-order: {role: svc_stores_order}
+  stores-document: {role: svc_stores_document}
+  stores-media: {role: svc_stores_media}
+  stores-schema: {role: schema_stores}
