@@ -34,6 +34,7 @@ server {
   listen 127.0.0.1:9006;
   listen 127.0.0.1:9007;
   access_log off;
+  client_max_body_size 0;  # the limits checked are the gateway's own
   location = /api/identity/v1/internal/session {
     if ($http_x_session_app = "") { return 400; }
     if ($cookie_stub = active) {
@@ -124,11 +125,36 @@ own_service() {  # own_service <mode>
 9001 /api/identity/v1/me
 9002 /api/catalog/v1/products
 9002 /api/catalog/v1/products/P1/images
+9002 /api/catalog/v1/admin/announcements/images
 9003 /api/catalog/v1/announcements/stream
 9004 /api/inventory/v1/stock
 9005 /api/orders/v1/requests
+9006 /api/documents/v1/files
 9006 /api/documents/v1/files/F1
 PATHS
+}
+# How large a body each route lets through: the upload routes their files, every other route 1 MB.
+body_limits() {  # body_limits <mode>
+  for mb in 2 21 22 211; do [ -f /tmp/$mb.mb ] || dd if=/dev/zero of=/tmp/$mb.mb bs=1M count=$mb 2>/dev/null; done
+  while read -r want mb path; do
+    status "$want" "$1: $mb MB to $path" -X POST -b stub=active -H 'Content-Type: application/octet-stream' --data-binary "@/tmp/$mb.mb" "$SIA$path"
+  done <<'LIMITS'
+200 21 /api/documents/v1/files
+413 22 /api/documents/v1/files
+413 2 /api/documents/v1/files/F1
+413 2 /api/documents/v1/requests/R1/invoice-preview
+200 21 /api/catalog/v1/admin/announcements/images
+413 22 /api/catalog/v1/admin/announcements/images
+413 2 /api/catalog/v1/admin/announcements
+200 22 /api/catalog/v1/products/P1/images
+413 211 /api/catalog/v1/products/P1/images
+413 2 /api/catalog/v1/products
+413 2 /api/orders/v1/requests
+413 2 /api/inventory/v1/scans
+413 2 /api/identity/v1/me
+LIMITS
+  # Without a length in its header the body is counted while it is read.
+  status 413 "$1: 2 MB without a length" -X POST -b stub=active -H 'Content-Type: application/json' -H 'Transfer-Encoding: chunked' --data-binary @/tmp/2.mb "$SIA/api/documents/v1/requests/R1/invoice-preview"
 }
 # --- every combination passes nginx -t
 render own local
@@ -141,6 +167,7 @@ nginx >/tmp/nginx.log 2>&1   # its log is shown only when a check fails
 sleep 1
 
 own_service suite
+body_limits suite
 status 200 "suite: API call with a session" -H "$SENT" -b stub=active "$SHOP/api/orders/v1/requests?x=1"
 has "Authorization replaced by the session's token (SHOP, GET)" "auth=[Bearer stub.shop.GET]"
 has "request URI kept" "uri=[/api/orders/v1/requests?x=1]"
@@ -273,6 +300,7 @@ echo img > /srv/sia-data/public/products/a.webp
 nginx -s reload >>/tmp/nginx.log 2>&1
 sleep 2
 own_service own
+body_limits own
 status 200 "own: API call" -H "$SENT" -b stub=ended "$SHOP/api/orders/v1/requests"
 has "own: the client's Authorization passes" "auth=[Bearer sent-by-the-client]"
 status 200 "own: password login route" -X POST "$SHOP/api/identity/v1/auth/login"

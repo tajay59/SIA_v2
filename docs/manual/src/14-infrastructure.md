@@ -303,9 +303,10 @@ The modes of the services are set per environment (TAD §3.1). `compose.prod.yml
 | gateway | ✓ | ✓ | 64 MB |
 | redis | ✓ | ✓ | 96 MB |
 | identity-svc | ✓ | ✓ | 224 MB |
-| catalog-svc | ✓ | ✓ | 192 MB |
+| catalog-svc | ✓ | ✓ | 448 MB |
 | catalog-push | ✓ | ✓ | 128 MB |
-| inventory-svc, order-svc, document-svc | ✓ | ✓ | 160 MB |
+| inventory-svc, order-svc | ✓ | ✓ | 160 MB |
+| document-svc | ✓ | ✓ | 512 MB |
 | outbox-relay-identity | ✓ | – | 96 MB |
 | outbox-relay-catalog, -inventory, -order | ✓ | – | 80 MB |
 | identity-jobs | ✓ | – | 96 MB |
@@ -315,7 +316,7 @@ The modes of the services are set per environment (TAD §3.1). `compose.prod.yml
 | notification-consumer | ✓ | – | 96 MB |
 | media-worker (CPU) | ✓ | – | 320 MB |
 | clamav | ✓ | – | 1,536 MB |
-| **Total** | **≈ 4.3 GB** | **≈ 1.2 GB** | |
+| **Total** | **≈ 4.9 GB** | **≈ 1.8 GB** | |
 
 Each API service runs one worker process per host. The schema step (256 MB) runs only during a deployment. Prometheus and Alertmanager are not part of this file: the suite's monitoring reads the metrics from the gateway.
 
