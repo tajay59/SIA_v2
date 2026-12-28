@@ -9,6 +9,9 @@ location = /_session {
   set $session_up ${GATEWAY_UPSTREAM_IDENTITY};
   proxy_pass http://$session_up/api/identity/v1/internal/session;
   proxy_pass_request_body off;
+  # nginx compares this limit with the length of the request being checked, though no body comes here: with the
+  # server's 1 MB every larger upload would end as 500. The upload's own route has its limit.
+  client_max_body_size 0;
   proxy_http_version 1.1;
   proxy_set_header Connection "";
   proxy_set_header Upgrade "";
