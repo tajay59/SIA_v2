@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # DR-1 (MIGRATION_PLAN §7) end to end on a throwaway MongoDB (single-node replica set, same image as production).
-# Usage: bash tools/migrate/dr1.sh [legacy export dir = db]   (from the repo root; needs Docker and the .venv)
+# Usage: bash tools/migrate/dr1.sh [legacy export dir = db] [options of legacy_to_v2.py]
+#        (from the repo root; needs Docker and the .venv). Behind the sign-in service, with the map of its import:
+#        bash tools/migrate/dr1.sh db --mode suite --assign F --org-matches F --map F
 # Output: <export>/v2/report.json, mappings.local.json (git-ignored: personal free text), dr1/verify.{json,md}.
 set -euo pipefail
 src="${1:-db}"
+[ $# -eq 0 ] || shift
+map=()
+for i in $(seq 1 $#); do
+  if [ "${!i}" = --map ]; then j=$((i + 1)); map=(--map "${!j}"); fi
+done
 py="${PYTHON:-.venv/Scripts/python.exe}"
 [ -x "$py" ] || py=python3
 name=sia-dr1-mongo
@@ -22,6 +29,7 @@ for _ in $(seq 1 30); do
 done
 
 start=$(date +%s)
-"$py" tools/migrate/legacy_to_v2.py "$src" "$src/v2"
-"$py" tools/migrate/dr1.py --legacy "$src" --v2 "$src/v2" --uri "mongodb://localhost:$port/?directConnection=true"
+"$py" tools/migrate/legacy_to_v2.py "$src" "$src/v2" "$@"
+"$py" tools/migrate/dr1.py --legacy "$src" --v2 "$src/v2" --uri "mongodb://localhost:$port/?directConnection=true" \
+  ${map[@]+"${map[@]}"}
 echo "DR-1 took $(( $(date +%s) - start )) s; report: $src/v2/dr1/verify.md"

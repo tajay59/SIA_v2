@@ -25,6 +25,11 @@ process may refresh a session at a time, across every host that shares the datab
 the session document, taken with one conditional update; its expiry is decided in code from the stored time
 (hosts are expected to keep their clocks within a few seconds, as for the leader locks). The holder's call to
 the sign-in service is bounded to less than the lease, and it saves only while it still holds the lease.
+
+Lost answers. When a refresh was sent and no answer came (the sign-in service hung, or the line broke), the token
+may have been replaced there without us knowing. It takes the old one again for a few seconds only (10);
+after that the old one counts as stolen, and the person is signed out everywhere. So the refresh is repeated at
+once, beside the request, until there is an answer (`_settle`): waiting for the person's next click is too late.
 """
 
 from __future__ import annotations
@@ -67,6 +72,11 @@ RETURN_TO_MAX = 512
 # with less left it waits for the new one.
 WAIT_BELOW_SECONDS = 10.0
 POLL_SECONDS = 0.1
+# After a refresh whose answer was lost: ask again this often. One try (`oidc_timeout`, 4 s) and this pause
+# together must stay under the time the sign-in service still takes a replaced refresh token (10 s).
+SETTLE_EVERY_SECONDS = 3.0
+SETTLE_FOR_SECONDS = 15 * 60.0
+SETTLE_LIMIT = 50  # sessions at a time, per process
 # A waiter gives the holder its whole lease and this much more, then answers 503.
 WAIT_MARGIN_SECONDS = 5.0
 ROLE_RANK = {"user": 1, "staff": 2, "admin": 3}
@@ -87,7 +97,12 @@ def utcnow() -> datetime:
 
 
 class ProviderUnavailable(Exception):
-    """The sign-in service did not answer, or answered something that is not an OAuth reply."""
+    """The sign-in service did not answer, or answered something that is not an OAuth reply. `maybe_done`: the
+    request may have arrived there, so what it asked for may have happened."""
+
+    def __init__(self, detail: str = "", *, maybe_done: bool = False) -> None:
+        super().__init__(detail)
+        self.maybe_done = maybe_done
 
 
 class OidcError(Exception):
@@ -227,13 +242,14 @@ class Provider:
         # RFC 6749 §2.3.1: the id and the secret are form-encoded before they go into Basic.
         pair = f"{quote(client.client_id, safe='')}:{quote(client.client_secret, safe='')}"
         headers = {"Authorization": "Basic " + base64.b64encode(pair.encode()).decode(), "Accept": "application/json"}
-        last = "no URL"
+        last, maybe_done = "no URL", False
         async with self._http() as http:
             for url in urls:
                 try:
                     resp = await http.post(url, data=form, headers=headers)
                 except httpx.HTTPError as exc:
                     last = type(exc).__name__
+                    maybe_done = maybe_done or not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
                     continue
                 try:
                     body = resp.json()
@@ -243,8 +259,8 @@ class Provider:
                     return body
                 if 400 <= resp.status_code < 500 and isinstance(body, dict) and isinstance(body.get("error"), str):
                     raise OidcError(body["error"], resp.status_code)
-                last = f"status {resp.status_code}"
-        raise ProviderUnavailable(last)
+                last, maybe_done = f"status {resp.status_code}", True
+        raise ProviderUnavailable(last, maybe_done=maybe_done)
 
     async def exchange_code(self, client: OidcClient, code: str, verifier: str) -> dict[str, Any]:
         return await self._token(
@@ -570,6 +586,7 @@ class SessionService:
         # Called with the person's id when the sign-in service ended a session (not a sign-out here): their
         # account may have changed there. Must return at once and not raise (`account_sync.BackgroundChecks`).
         self.on_ended_there: Callable[[str], None] = lambda sub: None
+        self._settling: dict[str, asyncio.Task[None]] = {}  # session id -> its repeated refresh
         # One verifier per app: a token for SIA must never open a SHOP session, and the other way round.
         self._verifiers = {
             app: TokenVerifier(provider.jwks, issuer=settings.issuer, audiences=(client.audience,))
@@ -740,6 +757,7 @@ class SessionService:
         service cannot be reached or another process's refresh did not finish in time.
         """
         deadline = time.monotonic() + self.s.session_lease_seconds + WAIT_MARGIN_SECONDS
+        waited: tuple[str, int] | None = None  # the refresh of somebody else this call waited for
         while True:
             doc = await self.find(handle, app, kind=kind)
             now = self.now()
@@ -747,23 +765,15 @@ class SessionService:
             if remaining > self.s.session_refresh_before:
                 return self._open(doc)["access"]
             lease = doc.get("lease") or {}
+            if waited and waited[0] != lease.get("owner") and waited[1] == doc["version"]:
+                # That refresh is over and changed nothing: the sign-in service has just not answered. Asking
+                # it again here would make this person wait for the same silence a second time.
+                if remaining > 0:
+                    return self._open(doc)["access"]
+                raise _unavailable()
             if not lease or lease["until"] <= now:
-                # Take the lease only on the document as just read: if another process refreshed in between,
-                # the version moved, this update matches nothing, and the next read finds the new token.
-                owner = secrets.token_hex(16)
-                taken = await self.sessions.update_one(
-                    {
-                        "id": doc["id"],
-                        "version": doc["version"],
-                        "$or": [{"lease": None}, {"lease.until": {"$lte": now}}],
-                    },
-                    {
-                        "$set": {
-                            "lease": {"owner": owner, "until": now + timedelta(seconds=self.s.session_lease_seconds)}
-                        }
-                    },
-                )
-                if taken.modified_count == 1:
+                owner = await self._take_lease(doc, now)
+                if owner:
                     # Shielded: if this request goes away mid-refresh, the rotation still has to be saved,
                     # or the next refresh would present a token the sign-in service has already replaced.
                     return await asyncio.shield(self._refresh(doc, owner, remaining))
@@ -772,7 +782,22 @@ class SessionService:
                 return self._open(doc)["access"]
             if time.monotonic() >= deadline:
                 raise _unavailable()
+            waited = (lease["owner"], doc["version"])
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _take_lease(self, doc: dict[str, Any], now: datetime) -> str | None:
+        """The new holder's name, or None. Only on the document as just read: if another process refreshed in
+        between, the version moved, this update matches nothing, and the next read finds the new token."""
+        owner = secrets.token_hex(16)
+        taken = await self.sessions.update_one(
+            {
+                "id": doc["id"],
+                "version": doc["version"],
+                "$or": [{"lease": None}, {"lease.until": {"$lte": now}}],
+            },
+            {"$set": {"lease": {"owner": owner, "until": now + timedelta(seconds=self.s.session_lease_seconds)}}},
+        )
+        return owner if taken.modified_count == 1 else None
 
     async def _refresh(self, doc: dict[str, Any], owner: str, remaining: float) -> str:
         old = self._open(doc)
@@ -799,6 +824,8 @@ class SessionService:
             return await self._give_up(doc, owner, old, remaining)
         except (ProviderUnavailable, TimeoutError, KeyError, ValueError, TypeError) as exc:
             log.warning("refresh failed: %s", type(exc).__name__)
+            if isinstance(exc, TimeoutError) or getattr(exc, "maybe_done", False):
+                self._settle_later(doc)
             return await self._give_up(doc, owner, old, remaining)
         refresh = body.get("refresh_token")
         roles: list[str] = list(claims["roles"] if isinstance(claims.get("roles"), list) else doc.get("roles") or [])
@@ -836,12 +863,65 @@ class SessionService:
             return old["access"]  # still good; the next call tries again
         raise _unavailable()
 
+    def _settle_later(self, doc: dict[str, Any]) -> None:
+        """A refresh was sent and its answer lost: repeat it beside the requests (see `Lost answers` above)."""
+        session_id = str(doc["id"])
+        if session_id in self._settling:
+            return
+        if len(self._settling) >= SETTLE_LIMIT:
+            log.warning("a lost refresh is not repeated: %d are already running", len(self._settling))
+            return
+        task = asyncio.get_running_loop().create_task(self._settle(session_id, str(doc["tokens"])))
+        self._settling[session_id] = task
+        task.add_done_callback(lambda _: self._settling.pop(session_id, None))
+
+    async def _settle(self, session_id: str, tokens: str) -> None:
+        """Until the sign-in service has said yes or no, somebody else has the answer, or the time is up."""
+        deadline = time.monotonic() + SETTLE_FOR_SECONDS
+        while time.monotonic() < deadline:
+            await asyncio.sleep(SETTLE_EVERY_SECONDS)
+            try:
+                doc = await self.sessions.find_one({"id": session_id})
+                if doc is None or doc["tokens"] != tokens:
+                    return
+                owner = await self._take_lease(doc, self.now())
+                if owner is None:
+                    continue  # a request is asking right now
+                await self._refresh(doc, owner, 0)
+            except SessionEnded:
+                return
+            except ProblemError:
+                continue  # still no answer
+            except Exception as exc:  # the database, say: the next round tries again
+                log.warning("a lost refresh could not be repeated: %s", type(exc).__name__)
+                continue
+            return
+        log.warning("a lost refresh was never answered")
+
+    async def close(self) -> None:
+        tasks = list(self._settling.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     # ------------------------------------------------------------------ ending
 
     async def end(self, handle: str, app: str) -> bool:
         """The session behind a browser's cookie (a phone's ends in `mobile.py`)."""
         res = await self.sessions.delete_one({"handleHash": sha256(handle), "app": app, "kind": "web"})
         return bool(res.deleted_count)
+
+    async def end_sign_in(self, handle: str, app: str) -> int:
+        """Signing out in one application: the session behind the cookie, and the other application's session
+        from the same sign-in (the same browser).
+
+        The sign-in service's own sign-out ends both too, but it can only do so while it still knows the browser.
+        Its session there ends after a while without use, long before the sessions here do; its
+        page then says "signed out of all applications" and sends no notice."""
+        doc = await self.sessions.find_one({"handleHash": sha256(handle), "app": app, "kind": "web"}, {"sid": 1})
+        if doc is None:
+            return 0
+        return await self.end_by_sid(doc["sid"], reason="logout")
 
     async def end_by_sid(self, sid: str, *, reason: str) -> int:
         """Every session (SHOP and SIA) that came from one sign-in at the sign-in service."""

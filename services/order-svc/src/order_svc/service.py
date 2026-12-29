@@ -1679,7 +1679,10 @@ class OrderService:
     # ================================================================== internal (document-svc) and events
 
     async def access(self, rid: str, user: str) -> dict[str, Any]:
-        """document-svc: may `user` see this request's files (allowed), act on it (canAct), and in what state?"""
+        """document-svc: may this customer see the request's files (allowed), act on it (canAct), and in what state?
+
+        The role in the accounts directory gives no rights here: document-svc knows staff by their token and reads
+        only the state from this answer for them."""
         doc = await self.store.orders.find_one(
             {"id": rid, "status": {"$ne": d.CART}},
             {"customer": 1, "organisationId": 1, "status": 1, "type": 1, "quoteVersion": 1},
@@ -1691,10 +1694,8 @@ class OrderService:
         acc = await self.deps.account(user)
         if not acc or acc.get("status") not in (None, "ACTIVE"):
             return out
-        role = acc.get("role")
-        if role in ("staff", "admin") or doc["customer"] == user:
-            out["allowed"] = True
-            out["canAct"] = role == "admin" or doc["customer"] == user
+        if doc["customer"] == user:
+            out["allowed"] = out["canAct"] = True
             return out
         org = doc.get("organisationId")
         out["allowed"] = bool(org and acc.get("organisationId") == org)

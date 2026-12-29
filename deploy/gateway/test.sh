@@ -9,4 +9,4 @@ export MSYS_NO_PATHCONV=1   # Git Bash: keep container paths as written
 here=$(cd "$(dirname "$0")" && (pwd -W 2>/dev/null || pwd))
 docker run --rm \
   -v "$here/templates:/etc/nginx/templates:ro" -v "$here:/gateway:ro" \
-  nginx:1.27-alpine sh /gateway/test-inside.sh
+  nginx:1.30-alpine sh /gateway/test-inside.sh

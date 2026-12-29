@@ -33,6 +33,8 @@ def decode_cursor(cursor: str) -> tuple[Any, str]:
         value, item_id = raw
         if isinstance(value, dict) and "$dt" in value:
             value = datetime.fromisoformat(value["$dt"])
+        if isinstance(value, dict | list):  # encode_cursor writes plain values and dates only
+            raise ValueError("not a plain value")
         return value, str(item_id)
     except Exception as exc:
         raise ProblemError(422, "VALIDATION_FAILED", "invalid cursor") from exc

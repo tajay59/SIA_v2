@@ -6,15 +6,17 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import UploadFile
 
 from cimh_common.auth import Principal
 from cimh_common.authz import current_principal, require_scope, require_staff
 from cimh_common.blobs import http_date, parse_range
 from cimh_common.clients import LABELS_WRITE
 from cimh_common.errors import ProblemError, not_found
+from cimh_common.uploads import BINARY, form_fields, form_files, multipart_body, upload_form
 
 from .files import GridFileStore
 from .service import DocumentService
@@ -67,17 +69,24 @@ async def _read_capped(file: UploadFile, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-@router.post("/files", status_code=201, tags=["files"])
-async def upload(
-    request: Request,
-    file: Annotated[UploadFile, File()],
-    requestId: Annotated[str, Form(min_length=1, max_length=64, pattern=r"^[0-9A-Za-z_-]+$")],
-    kind: Annotated[UploadKind, Form()],
-    me: Principal = Depends(current_principal),
-) -> dict[str, Any]:
+class UploadForm(BaseModel):
+    requestId: str = Field(min_length=1, max_length=64, pattern=r"^[0-9A-Za-z_-]+$")
+    kind: UploadKind
+
+
+UPLOAD_BODY = multipart_body(
+    {"file": BINARY, "requestId": {"type": "string"}, "kind": {"type": "string"}}, ["file", "requestId", "kind"]
+)
+
+
+@router.post("/files", status_code=201, tags=["files"], openapi_extra=UPLOAD_BODY)
+async def upload(request: Request, me: Principal = Depends(current_principal)) -> dict[str, Any]:
     s = svc(request)
-    data = await _read_capped(file, s.max_bytes)
-    return await s.upload(me, requestId, kind, file.filename, data, cid(request))
+    async with upload_form(request, max_files=1, max_bytes=s.max_bytes) as form:
+        fields = form_fields(form, UploadForm)
+        file = form_files(form, "file")[0]
+        name, data = file.filename, await _read_capped(file, s.max_bytes)
+    return await s.upload(me, fields.requestId, fields.kind, name, data, cid(request))
 
 
 @router.get("/files/{fileId}", tags=["files"])

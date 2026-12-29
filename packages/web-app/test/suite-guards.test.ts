@@ -12,6 +12,8 @@ vi.mock('@cimh/web-api', () => ({
 }))
 
 const { installGuards } = await import('../src/guards')
+const { useNotify } = await import('../src/notify')
+const { useSession } = await import('../src/session')
 
 const page = { render: () => null }
 const res = (status: number, body?: unknown) => ({
@@ -101,6 +103,29 @@ describe('suite mode: the sign-in service’s pages replace them', () => {
     await router.push('/login?error=no_access')
     expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.error).toBe('no_access')
+  })
+
+  it('no answer about the session (503): Retry asks again, also on a page anybody may see', async () => {
+    signedIn({ role: 'user' })
+    get.mockResolvedValueOnce(res(503, { code: 'SESSION_UNAVAILABLE' })) // the sign-in service is away
+    const router = shop()
+    const session = useSession()
+    await router.push('/')
+    expect(session.isLoggedIn).toBe(false)
+    useNotify().unavailable?.retry?.()
+    await vi.waitFor(() => expect(session.isLoggedIn).toBe(true))
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('no answer about the session (503): Retry leads back to the protected page', async () => {
+    signedIn({ role: 'user' })
+    get.mockResolvedValueOnce(res(503, { code: 'SESSION_UNAVAILABLE' }))
+    const router = shop()
+    await router.push('/account')
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(get).toHaveBeenCalledTimes(1) // not a second wait for the sign-in entry
+    useNotify().unavailable?.retry?.()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/account'))
   })
 
   it('someone signed in goes home instead', async () => {

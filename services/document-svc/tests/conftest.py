@@ -123,9 +123,9 @@ class MemoryOrders:
         acc = ACCOUNTS.get(user)
         if acc is None:
             return out
-        if acc["role"] in ("staff", "admin") or doc["customer"] == user:
-            return out | {"allowed": True, "canAct": acc["role"] == "admin" or doc["customer"] == user}
-        return out | {"allowed": acc["org"] == doc.get("organisationId")}
+        if doc["customer"] == user:
+            return out | {"allowed": True, "canAct": True}
+        return out | {"allowed": bool(acc["org"]) and acc["org"] == doc.get("organisationId")}
 
     async def request(self, rid: str) -> dict[str, Any] | None:
         if self.down:

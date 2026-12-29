@@ -50,12 +50,21 @@ export function installGuards(router: Router, opts: GuardOptions): void {
   const login = opts.loginPath ?? '/login'
   const defaultGuard: Guard = opts.app === 'sia' ? 'staff' : 'public'
 
+  let unanswered = false // the last load() got no answer: who this is is not known
+
   router.beforeEach(async (to) => {
     const session = useSession()
-    try {
-      await session.load()
-    } catch (e) {
-      useNotify().report(e, { retry: () => void router.replace(to.fullPath) })
+    // Sent on to the sign-in entry because of it: do not wait a second time, and keep Retry on the page wanted.
+    if (!(unanswered && to.redirectedFrom)) {
+      unanswered = false
+      try {
+        await session.load()
+      } catch (e) {
+        unanswered = true
+        // `force`: the page may be the one that is open, and the router skips that otherwise.
+        const again = { path: to.path, query: to.query, hash: to.hash, replace: true, force: true }
+        useNotify().report(e, { retry: () => void router.push(again), detail: 'You may still be signed in: try again before you sign in.' })
+      }
     }
     const guard = to.meta.guard ?? defaultGuard
     if (to.meta.ownSignIn && suiteMode()) return { path: session.isLoggedIn ? opts.home : login }

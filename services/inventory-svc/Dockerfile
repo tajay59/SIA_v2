@@ -5,10 +5,11 @@
 FROM python:3.13-slim AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /src
+COPY constraints.txt ./
 COPY packages/py-common packages/py-common
 COPY services/inventory-svc services/inventory-svc
 RUN python -m venv /opt/venv \
- && /opt/venv/bin/pip install ./packages/py-common ./services/inventory-svc
+ && /opt/venv/bin/pip install -c constraints.txt ./packages/py-common ./services/inventory-svc
 
 FROM python:3.13-slim
 # TR-SEC-8: non-root uid 10001, read-only root fs (set in compose), no build tools.

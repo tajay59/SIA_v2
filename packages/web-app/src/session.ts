@@ -85,14 +85,17 @@ export const useSession = defineStore('session', () => {
       })
       .then((a) => {
         account.value = a
+        loaded.value = true
       })
       .catch(async (e: unknown) => {
+        // No answer (503, network): it is still not known who this is, so `loaded` stays false and the next
+        // load() asks again. The session may well be alive.
         if (!(e instanceof ApiError && (e.status === 401 || e.status === 403))) throw e
         account.value = null
+        loaded.value = true
         if (e.status === 401) await dropEndedSession()
       })
       .finally(() => {
-        loaded.value = true
         loading = null
       })
     return loading

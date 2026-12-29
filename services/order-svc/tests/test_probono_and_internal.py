@@ -87,7 +87,9 @@ def test_file_access_answers(ctx: Ctx) -> None:
 
     assert allowed("USRUSER")
     assert allowed("USRPEER")
-    assert allowed("USRSTAFF")
+    # Staff are known by their token, and document-svc does not ask about `allowed` for them: the role in the
+    # accounts directory opens nothing.
+    assert not allowed("USRSTAFF")
     assert not allowed("USROTHER")
     assert not allowed("USRNOBODY")
     r = ctx.client.get(ctx.url(f"/internal/requests/{rid}/access"), headers=token("service", "svc:catalog", ""),
@@ -106,8 +108,9 @@ def test_access_tells_who_may_act_and_the_state(ctx: Ctx) -> None:
     assert ask("USRUSER") == {"allowed": True, "canAct": True, "status": "SUBMITTED", "type": "PROBONO",
                               "quoteVersion": None}  # fmt: skip
     assert ask("USRPEER")["canAct"] is False
-    assert ask("USRSTAFF")["canAct"] is False
-    assert ask("USRSTAFF")["allowed"] is True
+    for uid in ("USRSTAFF", "USRADMIN"):  # by the directory; the status and version are still told
+        assert ask(uid) == {"allowed": False, "canAct": False, "status": "SUBMITTED", "type": "PROBONO",
+                            "quoteVersion": None}  # fmt: skip
     r = ctx.client.get(ctx.url("/internal/requests/ORDnope/access"), headers=DOCUMENT, params={"user": "USRUSER"})
     assert r.status_code == 404
 

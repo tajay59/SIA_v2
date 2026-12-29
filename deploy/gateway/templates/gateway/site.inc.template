@@ -68,12 +68,29 @@ location /api/orders/v1/ {
   include /etc/nginx/conf.d/gateway/proxy.inc;
   include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
 }
-# Uploads up to 20 MB. Downloads: Range and If-Range go to the service as sent (nothing here caches or
-# rewrites them), so a file streamed by document-svc can be fetched in parts.
-location /api/documents/v1/ {
+# Uploads up to 20 MB: one route each. Everywhere else the server's 1 MB holds.
+location = /api/documents/v1/files {
   limit_req zone=api burst=20 nodelay;
   client_max_body_size 21m;
   proxy_request_buffering off;
+  set $up ${GATEWAY_UPSTREAM_DOCUMENT};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+location = /api/catalog/v1/admin/announcements/images {
+  limit_req zone=api burst=20 nodelay;
+  client_max_body_size 21m;
+  proxy_request_buffering off;
+  set $up ${GATEWAY_UPSTREAM_CATALOG};
+  proxy_pass http://$up;
+  include /etc/nginx/conf.d/gateway/proxy.inc;
+  include /etc/nginx/conf.d/gateway/session-${GATEWAY_AUTH_MODE}.inc;
+}
+# Downloads: Range and If-Range go to the service as sent (nothing here caches or rewrites them), so a file
+# streamed by document-svc can be fetched in parts.
+location /api/documents/v1/ {
+  limit_req zone=api burst=20 nodelay;
   set $up ${GATEWAY_UPSTREAM_DOCUMENT};
   proxy_pass http://$up;
   include /etc/nginx/conf.d/gateway/proxy.inc;

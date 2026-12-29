@@ -20,7 +20,7 @@ API contract, APD, Design Brief, Security, Migration, Infrastructure, Test Strat
 
 ```bash
 python -m venv .venv && . .venv/Scripts/activate        # Linux: .venv/bin/activate
-pip install -e packages/py-common -e services/hello-svc -r requirements-dev.txt
+pip install -c constraints.txt -e packages/py-common -e services/hello-svc -r requirements-dev.txt
 pytest --cov            # unit + generated authz/transition tests, coverage gate 90 %
 ruff check . && ruff format --check . && mypy
 python tools/authz/check_matrix.py --app hello_svc.main:app

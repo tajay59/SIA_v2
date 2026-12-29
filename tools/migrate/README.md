@@ -34,7 +34,8 @@ formats (import file, map, listing, matches, assignments) are documented in `sui
 to change if the importer differs.
 
 1. **Dry run**: `python tools/migrate/legacy_to_v2.py db db/v2 --mode suite [--suite-listing listing.json]
-   [--assign assign.json] [--org-matches matches.json]`. Writes only `report.json` (section `suite`: roles per
+   [--assign assign.json] [--org-matches matches.json] [--people people.json]`. The listing is what the sign-in
+   service's `organisations list --out` writes. Writes only `report.json` (section `suite`: roles per
    app, overlap with the accounts the sign-in service already has **as counts**, `assign` = ids of customers with
    no organisation) and `org-matches.local.json` (organisation names the sign-in service already has, for an
    admin to confirm by setting `use`; organisation names only, no people). **Exit code 1 while `assign` is not
@@ -43,8 +44,15 @@ to change if the importer differs.
    Staff and admins sit in the staff organisation, institute-address customers in a client one, everyone else in
    the organisation of their latest request or the assigned one. It is refused here (exit 3, ids only) where the
    importer would refuse it.
-3. Run the sign-in service's import with that file; keep the map it writes.
-4. **Conversion**: the same command plus `--map map.json`, with the **same** `--assign` and `--org-matches` files
+   **Who goes across** (`report.json`, `suite.people`, ids and counts): one account per address, capitals aside: a
+   confirmed one first, then one with requests, then the oldest; it takes over the others' requests, carts and
+   history. Two roles on one address stop the run until `--people` leaves one out. An account that was never
+   confirmed is left out, or imported disabled if requests, units or history name it. `--people` disables or
+   leaves out single accounts (test accounts, people who left). `legacyFieldsNotKnown` names account fields the
+   converter does not know: look whether one of them means "blocked". No password goes into the file.
+3. Run the sign-in service's import with that file; keep the receipt it writes (`--receipt-out`): that is the map.
+4. **Conversion**: the same command plus `--map <receipt>`, with the **same** `--assign`, `--org-matches` and
+   `--people` files
    the import file was made with (it stops otherwise), into an empty output folder (a stopped run writes nothing,
    so files of an earlier run would still be there). Every account id (accounts, requests and carts, units,
    history, email lists, picks) becomes the map's `sub` and every organisation id its `org_id`; accounts are
@@ -53,12 +61,56 @@ to change if the importer differs.
    the data refers to is missing from the map, listing ids and counts per field. A duplicate-email account's
    references go to the account that was kept. Ids that are no account of the export (old free text) are kept
    and counted (`suite.unknownAccountReferences`). Organisations nobody belongs to get no record.
-5. Load as above. Files (M08) need no change: file records carry request and product ids only, and the file
-   loaders (volume or `FILE_STORE=gridfs`) are the same in both modes.
+5. Load into the shared database (next section). Files (M08) need no change: file records carry request and product
+   ids only, and `files_to_v2.py` is the same in both modes. On the shared database `load_files_rs0.py` takes its output
+   (section after next); the other file loaders take one login, and there no login may write all they write.
 
-`dr1.py` has not been run on `--mode suite` output.
+## The shared database (`load_rs0.py`, CUTOVER §5, G8 and G9)
+On the PC, in the checkout of the release that runs: `python tools/migrate/load_rs0.py prepare <v2>`. It checks every
+document against the services' validators and unique indexes and writes `load-manifest.json` (ids and hashes, no personal
+data). On the host, as root, with the files in a folder of user 10001:
+`bash load_rs0.sh <dir> dry-run`, then `load`, `after`, `verify`, `dr1`; `undo` is the way back.
+- **Logins:** the four service logins that own the eight collections, from the files the services mount. No other login
+  is needed; none may create or drop anything, so the schema step must have run first.
+- **It refuses** a database that somebody has used, other files than the manifest's, and another version's schema.
+- **A break** (network, election): it looks what is there and goes on, or ends with exit code 5; the same command again
+  goes on. A second run of a finished load writes nothing, whatever people changed or deleted since.
+- **`after`** (`after_load.py`) runs order-svc's data upgrades on the loaded requests, with order-svc's login: after the
+  load, and again after the files. The schema step's `--check` does not see that they are needed.
+- **`undo`** counts; `undo --write` removes the documents of this load alone, and stops if people changed any of them.
+- **`dr1.py --loaded`** makes the checks of §6 and those for ids and organisations on the filled database, reading only.
+
+Made-up data in the real sizes, for rehearsals: `python tools/migrate/made_up_export.py <empty dir>`. Tests:
+`tools/tests/test_load_rs0.py` (no database) and `test_load_rs0_mongo.py` (three members started from a `mongod` program
+on this computer, `MONGOD_BIN`; marked `integration`).
+
+## The files on the shared database (`load_files_rs0.py`, CUTOVER §5, G10)
+After the data. On the PC: `python tools/migrate/load_files_rs0.py prepare <files> --data <v2>`, where `<files>` is the
+output of `files_to_v2.py`. On the host, as root: `bash load_rs0.sh <files> files-scan`, then `files-dry-run`,
+`files-load`, `files-verify`, and `bash load_rs0.sh <v2> after`; `files-undo` is the way back.
+- **Logins:** stores-media writes the pictures, stores-document the order files and their records, stores-order and
+  stores-catalog the links on requests and products. `load --only-pictures` needs stores-media alone, for a host that has
+  only that one; everything else runs without it once the pictures are there.
+- **`prepare` looks into every file.** Damaged, empty, over 20 MB, or no PDF, JPEG, PNG or WebP by its content: it lists
+  them and writes no manifest. Then either a good copy goes into the legacy folder and `files_to_v2.py` runs again, or
+  `--leave-out` goes on without them (not loaded, not linked). `--max-mb` and `--keep-other-types` (stored as `.bin`, only
+  to be downloaded) are the other two answers. A picture called `.pdf` gets the type and the ending of a picture. A PDF
+  counts as damaged when its pages cannot be found: a locked one does too, and damage inside a page is not seen.
+- **Names:** order files are stored under the name document-svc looks for, made from the type; `files_to_v2.py` uses the
+  ending of the old file, and a `.jpeg` loaded under that name is not found (404).
+- **Order:** bytes, records, links, each complete before the next begins; all files of a request in one write. A break
+  leaves nothing a user can see or open. A second run writes nothing.
+- **`files-verify`** reads every byte back and compares links, records and files with each other, in all four directions.
+- **Not for later additions:** it refuses buckets that hold other files, so `files_to_v2.py --orders-only` for a database
+  in use still has no loader here.
+
+Made-up files, with `--bad` also ones that cannot be loaded: `python tools/migrate/made_up_files.py <empty dir>`. Tests:
+`tools/tests/test_load_files_rs0.py` and `test_load_files_rs0_mongo.py`, as above.
 
 ## DR-1 (local rehearsal, MIGRATION_PLAN §7)
+Options after the folder go to the converter, so `bash tools/migrate/dr1.sh db --mode suite --assign F --org-matches F
+--map F` rehearses the suite's conversion, with the checks for ids and organisations.
+
 `bash tools/migrate/dr1.sh db` (repo root; Docker + `.venv`): converts, loads into a **throwaway** MongoDB on port
 27099 (removed afterwards), runs M09 through the services' own `ensure_indexes`/`ensure_view`, and runs the §6
 checks. Output in `db/v2/`: `report.json` (ids, counts, mapping summary), `mappings.local.json` (full free-text

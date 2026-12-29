@@ -1196,7 +1196,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Answer. allowed = may see the files; canAct = the requester or an admin (may upload the signed agreement) */
+                /** @description Answer for a customer. allowed = may see the files; canAct = the requester (may upload the signed agreement). Staff are known by their token, never by this answer */
                 200: {
                     headers: {
                         [name: string]: unknown;

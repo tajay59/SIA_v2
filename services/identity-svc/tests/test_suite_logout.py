@@ -32,14 +32,25 @@ def test_logout_ends_the_session_and_points_at_the_sign_in_services_logout(suite
     assert suite.gateway("shop").headers["x-session-state"] == "none"
 
 
-def test_logout_of_one_app_leaves_the_other(suite: SuiteCtx) -> None:  # noqa: F811
+def test_logout_of_one_app_ends_the_other_of_the_same_sign_in(suite: SuiteCtx) -> None:  # noqa: F811
+    """The sign-in service cannot do it once its own session is over: it says "signed out", without a notice."""
     suite.provider.add(person(roles={"stores": ["client"], "sia": ["sia_admin"]}))
     suite.sign_in("shop")
     suite.sign_in("sia")
     r = suite.browser("sia").post(suite.url("/auth/logout"), headers=suite.write_headers("sia"))
     assert r.json() == {"redirectTo": f"{ISSUER}/logout?client_id=sia"}
-    assert [d["app"] for d in suite.docs()] == ["shop"]
-    assert suite.gateway("shop").status_code == 204
+    assert suite.docs() == []
+    assert suite.gateway("shop").status_code == 401
+
+
+def test_logout_leaves_the_same_person_in_another_browser(suite: SuiteCtx) -> None:  # noqa: F811
+    suite.sign_in("shop", person())
+    (mine,) = suite.docs()
+    suite.run(
+        suite.db["sessions"].insert_one({**mine, "_id": "SES-other", "handleHash": "other", "sid": "another-sign-in"})
+    )
+    suite.browser("shop").post(suite.url("/auth/logout"), headers=suite.write_headers("shop"))
+    assert [d["sid"] for d in suite.docs()] == ["another-sign-in"]
 
 
 def test_logout_needs_the_apps_origin_and_the_csrf_token(suite: SuiteCtx) -> None:  # noqa: F811

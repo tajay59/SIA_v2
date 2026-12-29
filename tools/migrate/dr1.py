@@ -6,6 +6,16 @@
 `tools/migrate/dr1.sh` starts the throwaway container and runs both. The target database is wiped first, so the
 script refuses any URI that is not a localhost port other than the dev stack's (27017/27018 are real databases on
 this PC). Output: `<v2>/dr1/verify.json` and `verify.md`, ids and counts only (the export dir is git-ignored).
+
+Files converted with `--mode suite` (report.json says so) get the checks for ids and organisations as well; give the
+import's map with `--map` so that every id is compared with it.
+
+    python dr1.py --v2 <dir> --loaded [--logins /run/secrets | --one-login F] [--map map.json]
+
+checks a database that `load_rs0.py` has filled, the shared one included. It only reads: nothing is wiped, loaded or
+built, and it uses the same four service logins. Those may not list collections, so the validators come from
+`load-manifest.json`. `--legacy` may be left out there; what compares with the export is then skipped (it was checked
+on the throwaway database, and `load_rs0.py verify` shows that the files and the database are the same).
 """
 
 from __future__ import annotations
@@ -16,6 +26,7 @@ import json
 import re
 import sys
 from collections import Counter
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,6 +34,10 @@ from urllib.parse import urlparse
 
 from bson import json_util
 from pymongo import AsyncMongoClient, MongoClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import load_rs0
+import suite_accounts
 
 V2_COLLECTIONS = ["accounts", "organisations", "misc", "product", "storage", "stock", "history", "orders"]
 
@@ -82,6 +97,9 @@ class Checks:
             {"group": group, "check": name, "result": "PASS" if ok else ("WARN" if warn else "FAIL"), "detail": detail}
         )
 
+    def skip(self, group: str, name: str, why: str) -> None:
+        self.rows.append({"group": group, "check": name, "result": "SKIP", "detail": why})
+
     @property
     def failed(self) -> int:
         return sum(r["result"] == "FAIL" for r in self.rows)
@@ -128,8 +146,41 @@ async def m09(uri: str, name: str) -> list[str]:
     return done
 
 
-def verify(db: Any, src: Path, report: dict[str, Any]) -> Checks:
+class Routed:
+    """`db` for `--loaded`: every collection through the login that owns it."""
+
+    def __init__(self, clients: dict[str, Any], name: str) -> None:
+        self._clients, self._name = clients, name
+
+    def __getitem__(self, collection: str) -> Any:
+        login = "catalog" if collection == "xuser" else load_rs0.LOGIN_OF[collection]
+        return self._clients[login][self._name][collection]
+
+    __getattr__ = __getitem__
+
+
+def verify(db: Any, src: Path | None, report: dict[str, Any], *, validators: dict[str, Any] | None = None) -> Checks:
+    """`validators`: given when the database may only be read through the service logins (`--loaded`)."""
     c = Checks()
+    if src is not None:
+        against_export(c, db, src, report)
+    else:
+        c.skip("counts", "against the export", "no --legacy: checked on the throwaway database, same files")
+        for coll in ("product", "storage", "history"):
+            a, b = report["source"][coll], db[coll].count_documents({})
+            c.add("counts", coll, a == b, f"{a} -> {b} (report.json)")
+    c.add(
+        "counts",
+        "stock (one per product)",
+        db.stock.count_documents({}) == db.product.count_documents({}),
+        f"{db.stock.count_documents({})} stock docs for {db.product.count_documents({})} products",
+    )
+    in_the_database(c, db, validators)
+    # M08 files are checked by files_to_v2.py on its own output; logins need known passwords (manual, DR-2).
+    return c
+
+
+def against_export(c: Checks, db: Any, src: Path, report: dict[str, Any]) -> None:
     leg = {n: legacy(src, n) for n in ("accounts", "product", "storage", "history", "orders", "misc")}
 
     # Counts (§6). Accounts: duplicates merged by the converter (CLAUDE.md decision); the report says how many.
@@ -154,12 +205,6 @@ def verify(db: Any, src: Path, report: dict[str, Any]) -> Checks:
         req == len(leg["orders"]) - skipped + split,
         f"{len(leg['orders'])} legacy - {skipped} empty + {split} split siblings = {req} requests; "
         f"+ {db.orders.count_documents({'status': 'CART'})} carts",
-    )
-    c.add(
-        "counts",
-        "stock (one per product)",
-        db.stock.count_documents({}) == db.product.count_documents({}),
-        f"{db.stock.count_documents({})} stock docs for {db.product.count_documents({})} products",
     )
 
     # Sums: stowed / picked units unchanged; line quantities per legacy order.
@@ -202,6 +247,8 @@ def verify(db: Any, src: Path, report: dict[str, Any]) -> Checks:
         + (f"; differ: {', '.join(mismatched[:10])}" if mismatched else ""),
     )
 
+
+def in_the_database(c: Checks, db: Any, validators: dict[str, Any] | None) -> None:
     # References.
     pids = set(db.product.distinct("id"))
     accs = set(db.accounts.distinct("id"))
@@ -269,54 +316,229 @@ def verify(db: Any, src: Path, report: dict[str, Any]) -> Checks:
     c.add("uniqueness", "one cart per customer", not carts, f"{len(carts)} customers with more than one cart")
 
     # M09 state.
-    c.add("m09", "xuser view exists", "xuser" in db.list_collection_names())
-    c.add("m09", "products (legacy) dropped", "products" not in db.list_collection_names())
+    if validators is None:
+        c.add("m09", "xuser view exists", "xuser" in db.list_collection_names())
+        c.add("m09", "products (legacy) dropped", "products" not in db.list_collection_names())
+    else:  # a service login may not list collections; a view that is not there counts 0
+        seen_by_view = db.xuser.count_documents({})
+        c.add("m09", "xuser view answers", bool(seen_by_view), f"{seen_by_view} products through it")
     # BSD §7 validators (applied by the services' ensure_indexes): every migrated document must satisfy them, or
     # it could not be updated once the level is strict.
     for name in V2_COLLECTIONS:
-        info = next(iter(db.list_collections(filter={"name": name})), None)
-        validator = (info or {}).get("options", {}).get("validator")
+        if validators is None:
+            info = next(iter(db.list_collections(filter={"name": name})), None)
+            validator = (info or {}).get("options", {}).get("validator")
+        else:
+            validator = {"$jsonSchema": validators[name]} if name in validators else None
         if not validator:
             c.add("m09", f"validator on {name}", False, "no validator")
             continue
         bad = db[name].count_documents({"$nor": [validator]})
         c.add("m09", f"validator on {name}", bad == 0, f"{bad} of {db[name].count_documents({})} documents invalid")
 
-    # M08 files are checked by files_to_v2.py on its own output; logins need known passwords (manual, DR-2).
-    return c
+
+# ------------------------------------------------------------------------------- behind the sign-in service (G9)
+def texts(value: Any, path: str = "") -> Iterator[tuple[str, str]]:
+    """Every string in a document with where it stands (list positions left out)."""
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from texts(v, f"{path}.{k}" if path else str(k))
+    elif isinstance(value, list):
+        for v in value:
+            yield from texts(v, path)
+
+
+# Where a person's id stands. The first three were free text in the old application, so a value that is nobody's id
+# may be there; the converter counted those (`unknownAccountReferences`), and the count must still be the same.
+PERSON_REFERENCES = {
+    "storage": ("stowby", "pickedby", "assignedTo"),
+    "history": ("user", "accountId"),
+    "orders": ("lines.picked.pickedby", "customer"),
+    "misc": tuple(f"{n}.accountId" for n in ("registration", "order", "invoice", "cancellation", "lowStock")),
+}
+MUST_BE_AN_ACCOUNT = {"orders.customer", *(f"misc.{f}" for f in PERSON_REFERENCES["misc"])}
+SYSTEM_ACTORS = {"svc:migrate", "system", ""}
+
+
+def verify_suite(
+    c: Checks, db: Any, report: dict[str, Any], old_accounts: set[str] | None, idmap: suite_accounts.IdMap | None
+) -> None:
+    """Ids and organisations of `--mode suite`: both are the sign-in service's, everywhere."""
+    docs = {n: list(db[n].find({}, {"_id": 0})) for n in V2_COLLECTIONS if n not in ("product", "stock")}
+    accounts, orgs = docs["accounts"], {o["id"]: o for o in docs["organisations"]}
+    by_id = {a["id"]: a for a in accounts}
+
+    if idmap is not None:
+        subs, org_ids = set(idmap.subs.values()), set(idmap.orgs.values())
+        n = sum(a["id"] not in subs for a in accounts)
+        c.add("suite ids", "accounts.id is an id of the map", n == 0, f"{n} of {len(accounts)} are not in the map")
+        n = sum(o not in org_ids for o in orgs)
+        c.add(
+            "suite ids",
+            "organisations.id is an id of the map",
+            n == 0,
+            f"{n} of {len(orgs)} are not in it (an organisation the sign-in service had already may be missing)",
+            warn=True,
+        )
+        unused = len(subs - set(by_id))
+        c.add("suite ids", "everybody in the map is here", unused == 0, f"{unused} of {len(subs)} have no account")
+        old = {k for k in [*idmap.subs, *idmap.orgs] if "@" not in k} - subs - org_ids
+    else:
+        c.skip("suite ids", "ids against the map", "no --map")
+        old = set()
+    old |= (old_accounts or set()) - set(by_id)
+    if old:
+        left = Counter(f"{n}.{path}" for n, ds in docs.items() for d in ds for path, v in texts(d) if v in old)
+        c.add(
+            "suite ids",
+            "no old account or organisation id is left",
+            not left,
+            f"looked for {len(old)} ids" + (f"; found in {dict(left)}" if left else ""),
+        )
+    else:
+        c.skip("suite ids", "no old account or organisation id is left", "neither --legacy nor --map")
+
+    gone = ("passwordHash", "legacyPasswordHash", "failedLogins", *suite_accounts.PROFILE_FIELDS)
+    n = sum(any(f in a for f in gone) for a in accounts)
+    c.add(
+        "suite ids", "accounts hold no password and no profile", n == 0, f"{n} accounts with one of {', '.join(gone)}"
+    )
+
+    # References to people.
+    unknown: Counter = Counter()
+    for name, fields in PERSON_REFERENCES.items():
+        for d in docs[name]:
+            for path, value in texts(d):
+                if path in fields and value not in by_id and value not in SYSTEM_ACTORS:
+                    unknown[f"{name}.{path}"] += 1
+    hard = {f: n for f, n in unknown.items() if f in MUST_BE_AN_ACCOUNT}
+    c.add("suite ids", "customers and mail lists are accounts", not hard, f"unknown: {hard or 0}")
+    soft = {f: n for f, n in unknown.items() if f not in MUST_BE_AN_ACCOUNT}
+    counted = report["suite"].get("unknownAccountReferences") or {}
+    c.add(
+        "suite ids",
+        "other people are accounts or were counted as unknown",
+        soft == counted,
+        f"in the database {dict(sorted(soft.items()))}, report.json {counted}",
+    )
+
+    # Organisations.
+    def group(name: str, bad: list[str], what: str) -> None:
+        c.add("suite organisations", name, not bad, f"{len(bad)} {what}" + (f": {', '.join(bad[:5])}" if bad else ""))
+
+    group(
+        "every account has one that exists",
+        [a["id"] for a in accounts if a.get("organisationId") not in orgs],
+        "accounts without",
+    )
+    members = Counter(a.get("organisationId") for a in accounts)
+    group("every organisation has a member", [o for o in orgs if not members[o]], "without")
+    group(
+        "they are marked as migrated, with a known name",
+        [i for i, o in orgs.items() if o.get("source") != "migration" or o.get("nameKnown") is not True],
+        "are not",
+    )
+    staff = {a["organisationId"] for a in accounts if a["role"] in ("staff", "admin")}
+    c.add("suite organisations", "staff and admins are in one organisation", len(staff) <= 1, f"{len(staff)} in use")
+    group(
+        "no customer is in the staff organisation",
+        [a["id"] for a in accounts if a["role"] == "user" and a.get("organisationId") in staff],
+        "customers",
+    )
+    group(
+        "roles fit: SIA for staff and admins, SHOP alone for customers",
+        [
+            a["id"]
+            for a in accounts
+            if ("sia" in ((a.get("suite") or {}).get("roles") or {})) != (a["role"] in ("staff", "admin"))
+            or ("sia_admin" in (a["suite"]["roles"].get("sia") or [])) != (a["role"] == "admin")
+        ],
+        "accounts",
+    )
+    requests = [o for o in docs["orders"] if o.get("status") != "CART"]
+    group(
+        "a request carries its customer's organisation",
+        [
+            o["id"]
+            for o in requests
+            if o.get("organisationId") != (by_id.get(o.get("customer")) or {}).get("organisationId")
+        ],
+        "requests differ",
+    )
+    group(
+        "a request carries that organisation's name",
+        [
+            o["id"]
+            for o in requests
+            if o.get("organisationName") != (orgs.get(o.get("organisationId")) or {}).get("name")
+        ],
+        "requests differ",
+    )
+    # order-svc fills `nameKeys` in a data upgrade that a look (`--check`) at the schema does not ask for.
+    n = sum("nameKeys" not in o for o in requests)
+    c.add(
+        "suite after the load",
+        "staff can search requests by name",
+        n == 0,
+        f"{n} of {len(requests)} requests have no nameKeys: run after_load.py",
+        warn=True,
+    )
 
 
 def markdown(meta: dict[str, Any], checks: Checks) -> str:
-    lines = [f"# DR-1 verification ({meta['at']})", "", f"Source: legacy export · target: throwaway `{meta['db']}`", ""]
+    lines = [f"# DR-1 verification ({meta['at']})", "", f"Source: legacy export · target: {meta['target']}", ""]
     lines += [f"M09: {', '.join(meta['m09'])}", "", "| Group | Check | Result | Detail |", "|---|---|---|---|"]
     lines += [f"| {r['group']} | {r['check']} | {r['result']} | {r['detail']} |" for r in checks.rows]
     return "\n".join(lines) + "\n"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--legacy", type=Path, required=True)
+    ap.add_argument("--legacy", type=Path, help="the export; needed unless --loaded")
     ap.add_argument("--v2", type=Path, required=True)
-    ap.add_argument("--uri", required=True)
+    ap.add_argument("--uri", help="the throwaway database, which is WIPED; not with --loaded")
     ap.add_argument("--db", default="inventory")
-    a = ap.parse_args()
-    safe_uri(a.uri)
+    ap.add_argument("--map", type=Path, dest="map_file", help="suite: the import's map the files were converted with")
+    ap.add_argument("--loaded", action="store_true", help="check what load_rs0.py loaded; reads only")
+    ap.add_argument("--logins", type=Path, default=Path("/run/secrets"), help="--loaded: folder with mongo_url_*")
+    ap.add_argument("--one-login", type=Path, help="--loaded: one connection string for everything")
+    a = ap.parse_args(argv)
+    if a.loaded == bool(a.uri):
+        ap.error("give either --uri (a throwaway database, wiped first) or --loaded (reads only)")
+    if not a.loaded and not a.legacy:
+        ap.error("--legacy is needed with --uri")
 
     report = json.loads((a.v2 / "report.json").read_text(encoding="utf-8"))
-    client: Any = MongoClient(a.uri, tz_aware=True)
-    db = client[a.db]
     started = datetime.now(UTC)
-    loaded = load(db, a.v2)
-    done = asyncio.run(m09(a.uri, a.db))
-    checks = verify(db, a.legacy, report)
+    if a.loaded:
+        validators = load_rs0.Manifest.read(a.v2).validators
+        urls = load_rs0.read_urls(a)
+        clients = {url: MongoClient(url, tz_aware=True, appname="stores-dr1") for url in set(urls.values())}
+        db: Any = Routed({login: clients[url] for login, url in urls.items()}, a.db)
+        loaded = {n: db[n].count_documents({}) for n in V2_COLLECTIONS}
+        done = ["not run: --loaded only reads"]
+        checks = verify(db, a.legacy, report, validators=validators)
+    else:
+        safe_uri(a.uri)
+        client: Any = MongoClient(a.uri, tz_aware=True)
+        db = client[a.db]
+        loaded = load(db, a.v2)
+        done = asyncio.run(m09(a.uri, a.db))
+        checks = verify(db, a.legacy, report)
+    if report.get("mode") == "suite":
+        old = {x["id"] for x in legacy(a.legacy, "accounts")} if a.legacy else None
+        verify_suite(checks, db, report, old, suite_accounts.IdMap.load(a.map_file) if a.map_file else None)
     meta = {
         "at": started.isoformat(timespec="seconds"),
         "db": a.db,
+        "target": f"`{a.db}`, already loaded, only read" if a.loaded else f"throwaway `{a.db}`",
         "loaded": loaded,
         "m09": done,
         "seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
     }
-    out = a.v2 / "dr1"
+    out = a.v2 / ("dr1-loaded" if a.loaded else "dr1")
     out.mkdir(exist_ok=True)
     (out / "verify.json").write_text(json.dumps({**meta, "checks": checks.rows}, indent=2), encoding="utf-8")
     (out / "verify.md").write_text(markdown(meta, checks), encoding="utf-8")
