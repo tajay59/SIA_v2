@@ -179,7 +179,8 @@ full run --rm -T --no-deps order-svc >"$WORK/logs/before-schema.log" 2>&1 &
 early=$!
 for _ in $(seq 40); do grep -q "schema step has not run" "$WORK/logs/before-schema.log" && break; sleep 1; done
 check "order-svc says what to run" grep -q "stores-schema --service order" "$WORK/logs/before-schema.log"
-docker ps -q --filter label=com.docker.compose.project=stores-full --filter label=com.docker.compose.oneoff=True | xargs -r docker rm -f >/dev/null
+docker ps -q --filter label=com.docker.compose.project=stores-full --filter label=com.docker.compose.oneoff=True \
+  | xargs -r docker rm -f >/dev/null || true  # it ends by itself and --rm may be removing it at this very moment
 wait "$early" 2>/dev/null || true
 
 step "schema step"
