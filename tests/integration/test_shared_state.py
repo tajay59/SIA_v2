@@ -76,13 +76,37 @@ def test_same_key_on_the_second_process_replays_and_concurrent_calls_run_once(st
         b = MongoIdempotencyStore(db_b["idempotency_inventory"], prefix="inv:idem")
         runs: dict[str, int] = {}
 
-        def op(key: str, pause: float = 0.0) -> Any:
+        def op(key: str) -> Any:
             async def call() -> dict[str, Any]:
                 runs[key] = runs.get(key, 0) + 1
-                await asyncio.sleep(pause)
                 return {"key": key, "at": T0, "run": runs[key]}
 
             return call
+
+        async def race(key: str, stores: tuple[MongoIdempotencyStore, ...]) -> list[Any]:
+            """The same new key at every store at once. The call that runs holds until all the others have their answer:
+            with a fixed pause, a database that is slow for a moment lets one ask after the end, and it rightly gets the
+            stored answer instead of a refusal."""
+            answered = 0
+            others_done = asyncio.Event()
+
+            async def hold() -> dict[str, Any]:
+                runs[key] = runs.get(key, 0) + 1
+                async with asyncio.timeout(10):  # a second run of the call would wait for ever
+                    await others_done.wait()
+                return {"key": key, "at": T0, "run": runs[key]}
+
+            async def ask(store: MongoIdempotencyStore) -> Any:
+                nonlocal answered
+                try:
+                    return await store.run(scope="USR1:stow", key=key, fingerprint="fp", call=hold)
+                except ProblemError:
+                    answered += 1
+                    if answered == len(stores) - 1:
+                        others_done.set()
+                    raise
+
+            return await asyncio.gather(*(ask(s) for s in stores), return_exceptions=True)
 
         first = await a.run(scope="USR1:stow", key="K1", fingerprint="fp", call=op("K1"))
         replay = await b.run(scope="USR1:stow", key="K1", fingerprint="fp", call=op("K1"))
@@ -114,10 +138,7 @@ def test_same_key_on_the_second_process_replays_and_concurrent_calls_run_once(st
         # Both processes get the same new key at once, several rounds: exactly one runs it each time.
         for rnd in range(10):
             key = f"race-{rnd}"
-            results = await asyncio.gather(
-                *(s.run(scope="USR1:stow", key=key, fingerprint="fp", call=op(key, 0.05)) for s in (a, b, a, b)),
-                return_exceptions=True,
-            )
+            results = await race(key, (a, b, a, b))
             assert runs[key] == 1, results
             lost = [r for r in results if isinstance(r, ProblemError)]
             assert len(lost) == 3, results
